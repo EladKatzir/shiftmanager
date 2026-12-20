@@ -78,6 +78,33 @@
        to this (molecule, jobtype) by the page model, so every tab member resolves here. *@
     var companyNames = Model.MoleculeCompanies.ToDictionary(c => c.Id, c => c.Name);
     var shiftTypeNames = Model.ScopeShiftTypes.ToDictionary(s => s.Id, s => s.Name);
+    var categoryLookup = Model.PickerCategories.ToDictionary(c => c.Id);
+
+    @* One checklist row, used by the flat list and by every category group (the markup exists once). C1 gap 3: an always-on row (HOME, OFFLINE,
+       a row of no job type) shows on every tab whatever the tab ticks, so its box is disabled (checked as stored by the Edit script) and the
+       save recomputes it server-side. The via-category note shows (script) while the row's category is ticked: the row is then shown through it. *@
+    void RenderShiftTypeRow(ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.ShiftTypeOption st)
+    {
+        <label class="checkbox" style="display:block;">
+            <input type="checkbox" name="SelectedShiftTypeIds" value="@st.Id" class="js-shifttype-chk" disabled="@st.AlwaysOn" data-always-on="@(st.AlwaysOn ? "true" : "false")" /> @st.Name
+            @if (st.AlwaysOn)
+            {
+                <small class="tab-always-on-note">@Localizer["Tabs_AlwaysOnNote"]</small>
+            }
+            else
+            {
+                <small class="tab-via-category-note" hidden>@Localizer["Tabs_ViaCategoryNote"]</small>
+                <small class="tab-via-own-note" hidden></small>
+            }
+        </label>
+    }
+
+    @* The tab's own categories as the edit script reads them (data attribute; the JSON encoder escapes < > & ', Razor encodes the quotes).
+       Colours pass through SanitizeHexColor, so only a strict #RRGGBB (or null) is ever written. *@
+    string OwnCategoriesData(ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.TabVM tab)
+        => System.Text.Json.JsonSerializer.Serialize(
+            (tab.OwnCategories ?? Array.Empty<ShiftManager.Services.TabOwnCategory>())
+            .Select(oc => new { id = oc.Id, name = oc.Name, color = ShiftManager.Services.ColorUtilities.SanitizeHexColor(oc.Color), shiftTypeIds = oc.ShiftTypeIds }));
 
     @* ── D1/D2: live pill-strip preview — the page centerpiece. Reuses the real .cal-tab markup from
        Shifts.cshtml (mirrored, not modified) so the admin previews exactly what ships on the calendar:
@@ -116,6 +143,14 @@
         <div class="alert alert-warning">
             @string.Format(Localizer["Tabs_CoverageWarning"].Value, Model.UncoveredShiftTypeNames.Count,
                 string.Join(", ", Model.UncoveredShiftTypeNames))
+        </div>
+    }
+
+    @if (Model.EmptyTabNames.Any())
+    {
+        @* A tab that ticks something yet shows only the rows that are on every tab (e.g. only a category with no shift types in this calendar). *@
+        <div class="alert alert-warning">
+            @string.Format(Localizer["Tabs_EmptyTabWarning"].Value, string.Join(", ", Model.EmptyTabNames))
         </div>
     }
 
@@ -167,19 +202,45 @@
                                 }
                             </td>
                             <td>
-                                @if (t.ShiftTypeIds.Count == 0)
+                                @{
+                                    var ownOfTab = t.OwnCategories ?? Array.Empty<ShiftManager.Services.TabOwnCategory>();
+                                    var groupedIds = ownOfTab.SelectMany(oc => oc.ShiftTypeIds).ToHashSet();
+                                }
+                                @if (t.ShiftTypeIds.Count == 0 && (t.CategoryIds?.Count ?? 0) == 0)
                                 {
                                     <span class="tab-chip tab-chip--all">@Localizer["Calendar_Tab_All"]</span>
                                 }
                                 else
                                 {
                                     <div class="tab-chips">
-                                        @foreach (var sid in t.ShiftTypeIds)
+                                        @* Categories first (a colour dot, never text on the colour), then the single shift types, then the empty-tab flag. *@
+                                        @foreach (var cid in t.CategoryIds ?? new HashSet<int>())
+                                        {
+                                            @if (categoryLookup.TryGetValue(cid, out var cat))
+                                            {
+                                                <span class="tab-chip tab-chip--category" title="@Localizer["Blueprints_Category"]">
+                                                    <span class="tab-chip__dot" aria-hidden="true" style="background:@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(cat.Color) ?? "#888")"></span>
+                                                    <span class="sr-only">@Localizer["Blueprints_Category"]: </span><bdi>@cat.Name</bdi>
+                                                </span>
+                                            }
+                                        }
+                                        @foreach (var oc in ownOfTab)
+                                        {
+                                            <span class="tab-chip tab-chip--category tab-chip--own">
+                                                <span class="tab-chip__dot" aria-hidden="true" style="background:@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(oc.Color) ?? "#888")"></span>
+                                                <span class="sr-only">@Localizer["Tabs_OwnCategoryWord"]: </span><bdi>@oc.Name</bdi><span class="tab-chip__count">&nbsp;(@oc.ShiftTypeIds.Count)</span>
+                                            </span>
+                                        }
+                                        @foreach (var sid in t.ShiftTypeIds.Where(id => !groupedIds.Contains(id)))
                                         {
                                             @if (shiftTypeNames.TryGetValue(sid, out var sn))
                                             {
                                                 <span class="tab-chip"><bdi>@sn</bdi></span>
                                             }
+                                        }
+                                        @if (t.ShowsNoShiftTypes)
+                                        {
+                                            <span class="tab-chip tab-chip--empty">@Localizer["Tabs_NoShiftTypesChip"]</span>
                                         }
                                     </div>
                                 }
@@ -194,7 +255,9 @@
                                         data-name-current="@(isHe ? t.NameHe : t.NameEn)"
                                         data-color="@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(t.Color))" data-priority="@t.PrioritizeCompanyUsers.ToString().ToLowerInvariant()"
                                         data-company-ids="@string.Join(",", t.CompanyIds)"
-                                        data-shift-type-ids="@string.Join(",", t.ShiftTypeIds)">
+                                        data-shift-type-ids="@string.Join(",", t.ShiftTypeIds)"
+                                        data-category-ids="@string.Join(",", t.CategoryIds ?? new HashSet<int>())"
+                                        data-own-categories="@OwnCategoriesData(t)">
                                     <loc key="Tabs_Edit" />
                                 </button>
                                 <button type="button" class="btn btn-sm btn-danger js-delete-tab" data-id="@t.Id">
@@ -277,17 +340,51 @@
                 <legend><loc key="Tabs_ShiftTypes" /></legend>
                 @if (Model.ScopeShiftTypes.Any())
                 {
-                    @foreach (var st in Model.ScopeShiftTypes)
+                    @if (Model.PickerCategories.Any())
                     {
-                        <label class="checkbox" style="display:block;">
-                            @* C1 gap 3: an always-on row (HOME, OFFLINE, a row of no job type) shows on every tab whatever the tab ticks,
-                               so its box is disabled (checked as stored by the Edit script) and the save recomputes it server-side. *@
-                            <input type="checkbox" name="SelectedShiftTypeIds" value="@st.Id" class="js-shifttype-chk" disabled="@st.AlwaysOn" /> @st.Name
-                            @if (st.AlwaysOn)
-                            {
-                                <small class="tab-always-on-note">@Localizer["Tabs_AlwaysOnNote"]</small>
-                            }
-                        </label>
+                        @* One picker: the shift types grouped under their categories; a category's own box shows all of its shift types on the tab
+                           (now and later), so nothing here can contradict anything else. *@
+                        <p class="tabs-hint"><small>@Localizer["Tabs_CategoriesHint"]</small></p>
+                        @foreach (var c in Model.PickerCategories)
+                        {
+                            var children = Model.ScopeShiftTypes.Where(s => s.CategoryId == c.Id).ToList();
+                            <div class="tab-cat-group" role="group" aria-labelledby="tabCat-@c.Id">
+                                <label class="checkbox tab-cat-label" id="tabCat-@c.Id">
+                                    <input type="checkbox" name="SelectedCategoryIds" value="@c.Id" class="js-category-chk" />
+                                    <span class="tab-cat-dot" aria-hidden="true" style="background:@(ShiftManager.Services.ColorUtilities.SanitizeHexColor(c.Color) ?? "#888")"></span><bdi>@c.Name</bdi>
+                                </label>
+                                <div class="tab-cat-group__rows">
+                                    @if (children.Count == 0)
+                                    {
+                                        <p class="fieldset-empty">@Localizer["Tabs_CategoryEmpty"]</p>
+                                    }
+                                    @foreach (var st in children)
+                                    {
+                                        RenderShiftTypeRow(st);
+                                    }
+                                </div>
+                            </div>
+                        }
+                        var uncategorized = Model.ScopeShiftTypes.Where(s => s.CategoryId == null).ToList();
+                        @if (uncategorized.Any())
+                        {
+                            <div class="tab-cat-group tab-cat-group--none">
+                                <div class="tab-cat-heading">@Localizer["Calendar_UncategorizedGroup"]</div>
+                                <div class="tab-cat-group__rows">
+                                    @foreach (var st in uncategorized)
+                                    {
+                                        RenderShiftTypeRow(st);
+                                    }
+                                </div>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        @foreach (var st in Model.ScopeShiftTypes)
+                        {
+                            RenderShiftTypeRow(st);
+                        }
                     }
                 }
                 else
@@ -296,6 +393,53 @@
                 }
             </fieldset>
         </div>
+
+        @* Categories of THIS tab (and the choice, when adding one, between "only this tab" and "shared with all tabs"). The blocks are built by the
+           script and saved as OwnCategoriesJson; an own category only groups the shift types picked on this tab (view only, no eligibility). *@
+        <fieldset class="form-group tab-own-cats" id="ownCatsFieldset">
+            <legend>@Localizer["Tabs_OwnCategoriesLegend"]</legend>
+            <p class="tabs-hint"><small>@Localizer["Tabs_OwnCategoriesHint"]</small></p>
+            <div id="ownCatList"></div>
+            <input type="hidden" name="OwnCategoriesJson" id="ownCategoriesJson" value="[]" />
+            <button type="button" class="btn btn-sm btn-secondary" id="addCatToggle" aria-expanded="false" aria-controls="addCatPanel">+ @Localizer["Tabs_AddCategory"]</button>
+            <div class="tab-addcat" id="addCatPanel" hidden>
+                <div class="tab-addcat__row">
+                    <input type="text" id="addCatName" class="form-control" maxlength="60" autocomplete="off" aria-label="@Localizer["Tabs_NewCategoryName"]" placeholder="@Localizer["Tabs_NewCategoryName"]" />
+                    <input type="color" id="addCatColor" value="#3b82f6" aria-label="@Localizer["Tabs_Color"]" />
+                </div>
+                <div class="tab-addcat__scope" role="radiogroup" aria-label="@Localizer["Tabs_OwnCategoriesLegend"]">
+                    <label class="checkbox"><input type="radio" name="addCatScope" value="own" checked /> @Localizer["Tabs_ScopeOwn"]</label>
+                    <label class="checkbox"><input type="radio" name="addCatScope" value="shared" disabled="@(!Model.CanCreateSharedCategory)" /> @Localizer["Tabs_ScopeShared"]</label>
+                </div>
+                @if (!Model.CanCreateSharedCategory)
+                {
+                    <p class="tabs-hint"><small>@Localizer["Tabs_ScopeSharedNoGrant"]</small></p>
+                }
+                <p class="tabs-hint" id="addCatSharedHint" hidden><small>@Localizer["Tabs_ScopeSharedHint"]</small></p>
+                <p class="tab-addcat__error" id="addCatError" role="alert" hidden></p>
+                <div class="tab-addcat__actions">
+                    <button type="button" class="btn btn-sm btn-primary" id="addCatConfirm">@Localizer["Tabs_AddCategory"]</button>
+                    <button type="button" class="btn btn-sm btn-secondary" id="addCatCancel">@Localizer["Tabs_Cancel"]</button>
+                </div>
+            </div>
+            <p class="tabs-hint" id="addCatStatus" role="status" hidden></p>
+            <template id="ownCatTemplate">
+                <div class="tab-own-cat" role="group" data-group-id="0">
+                    <div class="tab-own-cat__head">
+                        <input type="color" class="js-own-color" aria-label="@Localizer["Tabs_Color"]" value="#3b82f6" />
+                        <input type="text" class="form-control js-own-name" required maxlength="60" aria-label="@Localizer["Tabs_NewCategoryName"]" />
+                        <button type="button" class="btn btn-sm btn-secondary js-own-remove">@Localizer["Tabs_OwnCategoryRemove"]</button>
+                    </div>
+                    <p class="fieldset-empty">@Localizer["Tabs_OwnCategoryEmpty"]</p>
+                    <div class="tab-own-cat__rows">
+                        @foreach (var st in Model.ScopeShiftTypes.Where(s => !s.AlwaysOn))
+                        {
+                            <label class="checkbox" style="display:block;"><input type="checkbox" class="js-own-st" value="@st.Id" /> @st.Name</label>
+                        }
+                    </div>
+                </div>
+            </template>
+        </fieldset>
         <button type="submit" class="btn btn-primary"><loc key="Tabs_Save" /></button>
     </form>
 
@@ -363,6 +507,38 @@
         /* C1 gap 3: the note under an always-on (disabled) shift-type row. */
         .tab-always-on-note { display: block; color: var(--text-muted); font-size: 0.75rem; margin-inline-start: 1.5rem; }
 
+        /* Tab categories: the shift-type picker grouped under its categories. The category colour lives only in a small dot with a border ring
+           (never behind text), so the labels keep the theme text colour in light and dark. Logical properties: RTL mirrors by itself. */
+        .tab-cat-group { margin-block-end: 0.5rem; }
+        .tab-cat-label { font-weight: 600; }
+        .tab-cat-heading { font-weight: 600; color: var(--text); margin-block: 0.25rem; }
+        .tab-cat-group__rows { padding-inline-start: 1.5rem; }
+        .tab-cat-dot, .tab-chip__dot {
+            display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 50%;
+            border: 1px solid var(--border); margin-inline-end: 0.375rem; vertical-align: middle; flex: none;
+        }
+        /* display:block would beat the UA [hidden] rule (same trap as .cal-tab), so the note gets its own. */
+        .tab-via-category-note { display: block; color: var(--text-muted); font-size: 0.75rem; margin-inline-start: 1.5rem; }
+        .tab-via-category-note[hidden] { display: none; }
+        .tab-chip--empty { background: var(--warning-soft); border-color: var(--warning); color: var(--text); }
+
+        /* The tab's own categories: a bordered block per category (colour only in the picker swatch, never behind text), and the add panel. */
+        .tab-own-cat { border: 1px solid var(--border); border-radius: 0.5rem; padding: 0.5rem 0.75rem; margin-block-end: 0.5rem; background: var(--surface-soft); color: var(--text); }
+        .tab-own-cat__head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+        .tab-own-cat__head .js-own-name { flex: 1 1 12rem; min-width: 8rem; }
+        .tab-own-cat__rows { padding-inline-start: 0.25rem; }
+        /* The hint inside a block sits on --surface-soft, where the muted grey is below 4.5:1 in the light theme: theme text colour there. */
+        .tab-own-cat .fieldset-empty { color: var(--text); }
+        .tab-addcat { margin-block-start: 0.5rem; padding: 0.5rem 0.75rem; border: 1px dashed var(--border); border-radius: 0.5rem; }
+        .tab-addcat[hidden], .tab-addcat__error[hidden] { display: none; }
+        .tab-addcat__row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+        .tab-addcat__row #addCatName { flex: 1 1 12rem; min-width: 8rem; }
+        .tab-addcat__scope { display: flex; flex-wrap: wrap; gap: 1rem; margin-block-start: 0.5rem; }
+        .tab-addcat__actions { display: flex; gap: 0.5rem; margin-block-start: 0.5rem; }
+        .tab-addcat__error { color: var(--text); background: var(--danger-soft); border: 1px solid var(--danger); border-radius: 0.375rem; padding: 0.25rem 0.5rem; margin: 0.5rem 0 0; font-size: 0.8125rem; }
+        .tab-via-own-note { display: block; color: var(--text-muted); font-size: 0.75rem; margin-inline-start: 1.5rem; }
+        .tab-via-own-note[hidden] { display: none; }
+
         /* C1 gap 4: move / hide controls and the look of a hidden tab. No opacity on text (contrast rules): a dashed outline
            and the muted text colour say "not on the strip" in both themes. */
         .tab-row-form { display: inline-flex; gap: 0.25rem; margin: 0; vertical-align: middle; }
@@ -396,7 +572,10 @@
         deleteTitle = Localizer["Tabs_DeleteTitle"].Value,
         deleteOk = Localizer["Tabs_Delete"].Value,
         cancel = Localizer["Tabs_Cancel"].Value,
-        editHeading = Localizer["Tabs_EditHeading"].Value
+        editHeading = Localizer["Tabs_EditHeading"].Value,
+        ownNote = Localizer["Tabs_OwnCategoryNote"].Value,
+        categoryNameError = Localizer["Tabs_Error_CategoryName"].Value,
+        networkError = Localizer["Tabs_Error_InvalidSelection"].Value
     });
     // Which name field the preview pill mirrors — matches the calendar strip's current-language pick.
     window.TabsAdminIsHe = @Json.Serialize(isHe);
@@ -459,6 +638,155 @@
     });
     updatePrioritizeHint();
 
+    // Tab categories, shared and this tab's own. Ticking a shared category shows ALL of its shift types on the tab; putting a shift type in one of the
+    // tab's own categories shows it too. Either way its row in the picker turns ticked + locked with a note; releasing it unticks rows that were only
+    // shown through that. Locked boxes are not posted: the server recomputes what a shared category covers and reads the own members from OwnCategoriesJson.
+    var ownList = document.getElementById('ownCatList');
+    var ownTpl = document.getElementById('ownCatTemplate');
+    var ownJson = document.getElementById('ownCategoriesJson');
+    function ownBlocks() { return ownList ? Array.prototype.slice.call(ownList.querySelectorAll('.tab-own-cat')) : []; }
+    function serializeOwn() {
+        if (!ownJson) return;
+        ownJson.value = JSON.stringify(ownBlocks().map(function (b) {
+            return {
+                id: parseInt(b.dataset.groupId || '0', 10) || 0,
+                name: (b.querySelector('.js-own-name').value || '').trim(),
+                color: b.querySelector('.js-own-color').value || null,
+                shiftTypeIds: Array.prototype.map.call(b.querySelectorAll('.js-own-st:checked'), function (c) { return parseInt(c.value, 10); })
+            };
+        }));
+    }
+    function applyCategoryState() {
+        var ownOf = {};
+        ownBlocks().forEach(function (b) {
+            var nm = (b.querySelector('.js-own-name').value || '').trim();
+            b.querySelectorAll('.js-own-st:checked').forEach(function (c) { ownOf[c.value] = nm; });
+        });
+        document.querySelectorAll('.js-shifttype-chk').forEach(function (c) {
+            if (c.dataset.alwaysOn === 'true') return;
+            var g = c.closest('.tab-cat-group');
+            var cat = g ? g.querySelector('.js-category-chk') : null;
+            var viaCat = !!(cat && cat.checked);
+            var viaOwn = Object.prototype.hasOwnProperty.call(ownOf, c.value);
+            var label = c.closest('label');
+            var catNote = label ? label.querySelector('.tab-via-category-note') : null;
+            var ownNote = label ? label.querySelector('.tab-via-own-note') : null;
+            if (viaCat || viaOwn) { c.checked = true; c.disabled = true; c.dataset.lockedBy = '1'; }
+            else { if (c.dataset.lockedBy === '1') c.checked = false; delete c.dataset.lockedBy; c.disabled = false; }
+            if (catNote) catNote.hidden = !(viaCat && !viaOwn);
+            if (ownNote) {
+                ownNote.hidden = !viaOwn;
+                if (viaOwn) ownNote.textContent = (L.ownNote || '{0}').replace('{0}', function () { return ownOf[c.value] || ''; });
+            }
+        });
+        serializeOwn();
+    }
+    function addOwnBlock(id, name, color, ids) {
+        if (!ownTpl || !ownList) return null;
+        var node = ownTpl.content.firstElementChild.cloneNode(true);
+        node.dataset.groupId = String(id || 0);
+        node.querySelector('.js-own-name').value = name || '';
+        node.querySelector('.js-own-color').value = /^#[0-9a-fA-F]{6}$/.test(color || '') ? color : '#3b82f6';
+        var set = (ids || []).map(String);
+        node.querySelectorAll('.js-own-st').forEach(function (c) { c.checked = set.indexOf(String(c.value)) >= 0; });
+        ownList.appendChild(node);
+        return node;
+    }
+    if (ownList) {
+        ownList.addEventListener('change', function (e) {
+            var t = e.target;
+            if (t.classList.contains('js-own-st') && t.checked) {
+                // A shift type is in at most one own category: ticking it here empties it from the others.
+                ownBlocks().forEach(function (b) {
+                    b.querySelectorAll('.js-own-st').forEach(function (c) { if (c !== t && c.value === t.value) c.checked = false; });
+                });
+            }
+            applyCategoryState();
+        });
+        ownList.addEventListener('input', function (e) { if (e.target.classList.contains('js-own-name')) applyCategoryState(); });
+        ownList.addEventListener('click', function (e) {
+            var btn = e.target.closest ? e.target.closest('.js-own-remove') : null;
+            if (!btn) return;
+            var block = btn.closest('.tab-own-cat');
+            // Removing a category keeps its shift types on the tab (ungrouped): release their locks without unticking them.
+            block.querySelectorAll('.js-own-st:checked').forEach(function (c) {
+                document.querySelectorAll('.js-shifttype-chk[value="' + c.value + '"]').forEach(function (m) { delete m.dataset.lockedBy; });
+            });
+            block.remove();
+            applyCategoryState();
+        });
+    }
+    var tabFormEl = document.getElementById('tabForm');
+    if (tabFormEl) tabFormEl.addEventListener('submit', serializeOwn);
+
+    // Add category: "only this tab" builds a block in the form (saved with the tab); "shared" creates the molecule's shared category now (AJAX).
+    var addToggle = document.getElementById('addCatToggle');
+    var addPanel = document.getElementById('addCatPanel');
+    if (addToggle && addPanel) {
+        var addName = document.getElementById('addCatName');
+        var addColor = document.getElementById('addCatColor');
+        var addErr = document.getElementById('addCatError');
+        var addStatus = document.getElementById('addCatStatus');
+        var sharedHint = document.getElementById('addCatSharedHint');
+        function scopeValue() { var r = addPanel.querySelector('input[name="addCatScope"]:checked'); return r ? r.value : 'own'; }
+        function showErr(msg) { addErr.textContent = msg || ''; addErr.hidden = !msg; }
+        function closeAdd() { addPanel.hidden = true; addToggle.setAttribute('aria-expanded', 'false'); showErr(''); }
+        addToggle.addEventListener('click', function () {
+            addPanel.hidden = !addPanel.hidden;
+            addToggle.setAttribute('aria-expanded', addPanel.hidden ? 'false' : 'true');
+            if (!addPanel.hidden) addName.focus();
+        });
+        document.getElementById('addCatCancel').addEventListener('click', closeAdd);
+        addPanel.querySelectorAll('input[name="addCatScope"]').forEach(function (r) {
+            r.addEventListener('change', function () { sharedHint.hidden = scopeValue() !== 'shared'; });
+        });
+        addName.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); document.getElementById('addCatConfirm').click(); } });
+        document.getElementById('addCatConfirm').addEventListener('click', async function () {
+            var name = (addName.value || '').trim();
+            var lower = name.toLowerCase();
+            var taken = ownBlocks().some(function (b) { return (b.querySelector('.js-own-name').value || '').trim().toLowerCase() === lower; });
+            if (!name || name.length > 60 || taken) { showErr(L.categoryNameError); return; }
+            showErr('');
+            if (scopeValue() === 'own') {
+                addOwnBlock(0, name, addColor.value, []);
+                applyCategoryState();
+                addName.value = '';
+                closeAdd();
+                return;
+            }
+            var btn = this; btn.disabled = true;
+            try {
+                var f = document.getElementById('tabForm');
+                var fd = new FormData();
+                fd.append('MoleculeId', f.querySelector('[name="MoleculeId"]').value);
+                fd.append('name', name);
+                fd.append('color', addColor.value);
+                var tok = f.querySelector('input[name="__RequestVerificationToken"]');
+                var res = await fetch('?handler=CreateSharedCategory', {
+                    method: 'POST', body: fd, credentials: 'same-origin',
+                    headers: tok ? { 'RequestVerificationToken': tok.value } : {}
+                });
+                var data = await res.json().catch(function () { return null; });
+                if (!res.ok || !data || !data.ok) { showErr((data && data.message) || L.networkError); return; }
+                addStatus.textContent = data.message; addStatus.hidden = false;
+                if (window.Toast && typeof window.Toast.success === 'function') window.Toast.success(data.message);
+                addName.value = '';
+                closeAdd();
+            } catch (err) { showErr(L.networkError); }
+            finally { btn.disabled = false; }
+        });
+    }
+    document.querySelectorAll('.js-category-chk').forEach(function (cat) {
+        cat.addEventListener('change', function () {
+            if (!cat.checked) {
+                var g = cat.closest('.tab-cat-group');
+                if (g) g.querySelectorAll('.js-shifttype-chk').forEach(function (c) { if (c.dataset.alwaysOn !== 'true') c.checked = false; });
+            }
+            applyCategoryState();
+        });
+    });
+    applyCategoryState();
+
     // Edit → switch the form to Update and pre-fill fields + checklists.
     document.querySelectorAll('.js-edit-tab').forEach(function (btn) {
         btn.addEventListener('click', function () {
@@ -473,7 +801,16 @@
             var cids = (btn.dataset.companyIds || '').split(',').filter(Boolean);
             var sids = (btn.dataset.shiftTypeIds || '').split(',').filter(Boolean);
             f.querySelectorAll('.js-company-chk').forEach(function (c) { c.checked = cids.indexOf(c.value) >= 0; });
-            f.querySelectorAll('.js-shifttype-chk').forEach(function (c) { c.checked = sids.indexOf(c.value) >= 0; });
+            f.querySelectorAll('.js-shifttype-chk').forEach(function (c) { delete c.dataset.lockedBy; c.checked = sids.indexOf(c.value) >= 0; });
+            var catIds = (btn.dataset.categoryIds || '').split(',').filter(Boolean);
+            f.querySelectorAll('.js-category-chk').forEach(function (c) { c.checked = catIds.indexOf(c.value) >= 0; });
+            if (ownList) {
+                ownList.textContent = '';
+                var own = [];
+                try { own = JSON.parse(btn.dataset.ownCategories || '[]'); } catch (e) { own = []; }
+                own.forEach(function (oc) { addOwnBlock(oc.id, oc.name, oc.color, oc.shiftTypeIds); });
+            }
+            applyCategoryState();
 
             // M3: pencil icon + localized "Edit: {name}" heading (name bidi-isolated for RTL safety).
             var addIcon = f.querySelector('.tabform-icon--add');

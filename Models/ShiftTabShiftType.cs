@@ -10,8 +10,12 @@ public class ShiftTabShiftType
 {
     public int ShiftTabId { get; set; }
     public int ShiftTypeId { get; set; }
+    /// <summary>The tab's OWN category (<see cref="ShiftTabGroup"/>) this row is drawn under on the By Shift view; null = no own category.
+    /// Cleared (SET NULL) when that category is deleted: the shift type stays on the tab.</summary>
+    public int? TabGroupId { get; set; }
 
     // Navigation
     public ShiftTab ShiftTab { get; set; } = null!;
     public ShiftType ShiftType { get; set; } = null!;
+    public ShiftTabGroup? TabGroup { get; set; }
 }

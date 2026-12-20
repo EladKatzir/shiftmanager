@@ -23,6 +23,7 @@ public sealed class AuditChangeCaptureAddedRowsTests
     {
         "Company_OwnId_IsItsOwnDesk",
         "ShiftTabShiftType_CompositeKey_WithANewTab_KeysAreInDetails_DeskIsTheTenant",
+        "ShiftTabCategory_CompositeKey_WithANewTab_KeysAreInDetails_DeskIsTheTenant",
         "SidebarHideRule_WithADesk_LandsOnThatDesk",
         "SidebarHideRule_WithoutADesk_LandsOnTheTenant",
         "FeatureFlag_CompanyScoped_LandsOnThatDesk_AndNamesItsUser",
@@ -53,6 +54,17 @@ public sealed class AuditChangeCaptureAddedRowsTests
                 ctx.ShiftTabShiftTypes.Add(new ShiftTabShiftType { ShiftTab = tab, ShiftTypeId = ShiftTypeId });
                 return new Expected("Auto:ShiftTabShiftType:Added", () => 2, () => null, () => null,
                     new() { ["ShiftTabId"] = () => tab.Id, ["ShiftTypeId"] = () => ShiftTypeId });
+            }
+            case "ShiftTabCategory_CompositeKey_WithANewTab_KeysAreInDetails_DeskIsTheTenant":
+            {
+                w.TenantId = 2;
+                var tab = new ShiftTab { MoleculeId = 1, NameEn = "Night", NameHe = "Night" };
+                var category = new ShiftCategory { MoleculeId = 1, Name = "Yekev", DisplayName = "Yekev" };
+                ctx.ShiftTabs.Add(tab);
+                ctx.ShiftCategories.Add(category);
+                ctx.ShiftTabCategories.Add(new ShiftTabCategory { ShiftTab = tab, ShiftCategory = category });
+                return new Expected("Auto:ShiftTabCategory:Added", () => 2, () => null, () => null,
+                    new() { ["ShiftTabId"] = () => tab.Id, ["ShiftCategoryId"] = () => category.Id });
             }
             case "SidebarHideRule_WithADesk_LandsOnThatDesk":
             {

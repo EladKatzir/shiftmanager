@@ -178,6 +178,25 @@ public static class ShiftCalendarQueries
             || ShiftType.IsHomeKey(key) || key == ShiftType.KEY_OFFLINE;
 
     /// <summary>
+    /// THE rule for what a tab shows, kept once so the grid, the note validator, the Tabs page and its warnings cannot drift. A tab is
+    /// "restricted" when it ticks at least one shift type or one category; a tab that ticks nothing shows every shift type. A restricted
+    /// tab shows the shift types ticked directly, every shift type whose category is ticked (so a type added to the category later
+    /// appears too) and the rows that render on every tab. Restricted-ness comes from what is TICKED, never from what it resolves to:
+    /// a tab that ticks only a category with no shift types shows just the every-tab rows, it does not flip to "all".
+    /// </summary>
+    /// <param name="alwaysOnEveryTab"><see cref="IsOnEveryTab"/> for the shift type.</param>
+    /// <param name="explicitIds">The tab's directly ticked shift types (<see cref="IShiftTabService.GetShiftTypeIdsForTabAsync"/>).</param>
+    /// <param name="categoryIds">The tab's ticked categories (<see cref="IShiftTabService.GetCategoryIdsForTabAsync"/>).</param>
+    /// <param name="shiftTypeId">The shift type asked about.</param>
+    /// <param name="shiftTypeCategoryId">The shift type's category, null when it has none.</param>
+    public static bool TabShowsShiftType(bool alwaysOnEveryTab, IReadOnlySet<int> explicitIds, IReadOnlySet<int> categoryIds,
+        int shiftTypeId, int? shiftTypeCategoryId)
+        => alwaysOnEveryTab
+            || (explicitIds.Count == 0 && categoryIds.Count == 0)
+            || explicitIds.Contains(shiftTypeId)
+            || (shiftTypeCategoryId is int category && categoryIds.Contains(category));
+
+    /// <summary>
     /// L31: whether an assignment on this shift type can pull a person ONTO a tab's roster as a cross-over row. A type that is
     /// <see cref="IsOnEveryTab"/> (HOME and OFFLINE, and a shared type on a job-typed calendar) still SHOWS on every tab (PF7), but it
     /// belongs to no tab, so it must not make the people of other desks part of every tab's roster: the generated HOME rotations (four

@@ -89,7 +89,7 @@ public sealed class AuditCoverageLabelsTests
             "ChoreCategory", "ChoreTemplate", "ChoreType", "CompanyMembership", "CompanySettings", "DeskHiddenShiftType",
             "DistributionListMember", "DutyRotationEntry", "FeatureFlag", "HomeTypeOverride", "JobType", "MasterProgramItem",
             "MoleculeApprovalSettings", "MoleculeSettings", "ProgramDay", "RoleTemplate", "RoleTemplateGrant", "ShiftCategory",
-            "ShiftGrouping", "ShiftTabCompany", "ShiftTabShiftType", "SidebarHideRule", "SidebarHideRuleItem", "SwapRequest",
+            "ShiftGrouping", "ShiftTabCategory", "ShiftTabCompany", "ShiftTabGroup", "ShiftTabShiftType", "SidebarHideRule", "SidebarHideRuleItem", "SwapRequest",
             "TimeOffRequest",
             "DraftSession",
             "Multiple",

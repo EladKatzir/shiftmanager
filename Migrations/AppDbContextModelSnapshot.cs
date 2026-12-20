@@ -4029,6 +4029,21 @@ namespace ShiftManager.Migrations
                     b.ToTable("ShiftTabs");
                 });
 
+            modelBuilder.Entity("ShiftManager.Models.ShiftTabCategory", b =>
+                {
+                    b.Property<int>("ShiftTabId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ShiftCategoryId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("ShiftTabId", "ShiftCategoryId");
+
+                    b.HasIndex("ShiftCategoryId");
+
+                    b.ToTable("ShiftTabCategories");
+                });
+
             modelBuilder.Entity("ShiftManager.Models.ShiftTabCompany", b =>
                 {
                     b.Property<int>("ShiftTabId")
@@ -4044,6 +4059,34 @@ namespace ShiftManager.Migrations
                     b.ToTable("ShiftTabCompanies");
                 });
 
+            modelBuilder.Entity("ShiftManager.Models.ShiftTabGroup", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Color")
+                        .HasMaxLength(7)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ShiftTabId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShiftTabId");
+
+                    b.ToTable("ShiftTabGroups");
+                });
+
             modelBuilder.Entity("ShiftManager.Models.ShiftTabShiftType", b =>
                 {
                     b.Property<int>("ShiftTabId")
@@ -4052,9 +4095,14 @@ namespace ShiftManager.Migrations
                     b.Property<int>("ShiftTypeId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("TabGroupId")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("ShiftTabId", "ShiftTypeId");
 
                     b.HasIndex("ShiftTypeId");
+
+                    b.HasIndex("TabGroupId");
 
                     b.ToTable("ShiftTabShiftTypes");
                 });
@@ -6788,6 +6836,25 @@ namespace ShiftManager.Migrations
                     b.Navigation("Molecule");
                 });
 
+            modelBuilder.Entity("ShiftManager.Models.ShiftTabCategory", b =>
+                {
+                    b.HasOne("ShiftManager.Models.ShiftCategory", "ShiftCategory")
+                        .WithMany()
+                        .HasForeignKey("ShiftCategoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ShiftManager.Models.ShiftTab", "ShiftTab")
+                        .WithMany("Categories")
+                        .HasForeignKey("ShiftTabId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ShiftCategory");
+
+                    b.Navigation("ShiftTab");
+                });
+
             modelBuilder.Entity("ShiftManager.Models.ShiftTabCompany", b =>
                 {
                     b.HasOne("ShiftManager.Models.Company", "Company")
@@ -6807,6 +6874,17 @@ namespace ShiftManager.Migrations
                     b.Navigation("ShiftTab");
                 });
 
+            modelBuilder.Entity("ShiftManager.Models.ShiftTabGroup", b =>
+                {
+                    b.HasOne("ShiftManager.Models.ShiftTab", "ShiftTab")
+                        .WithMany("OwnCategories")
+                        .HasForeignKey("ShiftTabId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ShiftTab");
+                });
+
             modelBuilder.Entity("ShiftManager.Models.ShiftTabShiftType", b =>
                 {
                     b.HasOne("ShiftManager.Models.ShiftTab", "ShiftTab")
@@ -6821,9 +6899,16 @@ namespace ShiftManager.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("ShiftManager.Models.ShiftTabGroup", "TabGroup")
+                        .WithMany()
+                        .HasForeignKey("TabGroupId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("ShiftTab");
 
                     b.Navigation("ShiftType");
+
+                    b.Navigation("TabGroup");
                 });
 
             modelBuilder.Entity("ShiftManager.Models.ShiftType", b =>
@@ -7405,7 +7490,11 @@ namespace ShiftManager.Migrations
 
             modelBuilder.Entity("ShiftManager.Models.ShiftTab", b =>
                 {
+                    b.Navigation("Categories");
+
                     b.Navigation("Companies");
+
+                    b.Navigation("OwnCategories");
 
                     b.Navigation("ShiftTypes");
                 });

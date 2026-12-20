@@ -113,6 +113,8 @@ public class BlueprintsModel : PageModel
     public bool CanCreateAreaScope { get; set; }
     public bool CanCreateMoleculeScope { get; set; }
     public bool CanManageCategories { get; set; }
+    /// <summary>Whether the user may open the Calendar Tabs page for the selected molecule (the link under the categories section).</summary>
+    public bool CanManageCalendarTabs { get; set; }
 
     /// <summary>
     /// PT-05 (R164): by default the page lists only the shift types the viewer may edit; with this set it lists every shift type
@@ -238,6 +240,8 @@ public class BlueprintsModel : PageModel
             Categories = await _categoryService.GetCategoriesForMoleculeAsync(SelectedMoleculeId.Value);
             CanManageCategories = userId > 0 &&
                 await _grantService.HasGrantWithScopeAsync(userId, "ManageShiftCategories", moleculeId: SelectedMoleculeId);
+            CanManageCalendarTabs = userId > 0 &&
+                await _grantService.HasGrantWithScopeAsync(userId, "ManageCalendarTabs", moleculeId: SelectedMoleculeId);
         }
 
         // Determine create permissions
@@ -990,9 +994,25 @@ public class BlueprintsModel : PageModel
         var category = await _categoryService.GetCategoryAsync(categoryId);
         if (category == null)
             return new JsonResult(new { error = "Category not found" });
+        // The answer names the category's counts and the calendar tabs that show it, so it needs the same grant as deleting it (it had none:
+        // any manager could read any molecule's category by id).
+        if (!await CanManageCategoriesAsync(GetCurrentUserId(), category.MoleculeId))
+            return new JsonResult(new { error = InsufficientPermissionsMessage() }) { StatusCode = 403 };
 
         var (shiftTypeCount, memberCount) = await _categoryService.GetUsageAsync(categoryId);
-        return new JsonResult(new { categoryName = category.DisplayName, shiftTypeCount, memberCount });
+        return new JsonResult(new { categoryName = category.DisplayName, shiftTypeCount, memberCount, tabNames = await TabNamesOfCategoryAsync(categoryId) });
+    }
+
+    /// <summary>Current-language names of the calendar tabs that tick this category, in strip order (the delete confirmation names them).
+    /// SECURITY-AUDITED: SAFE - ShiftTab has no tenant filter; the category's molecule was authorised by the caller.</summary>
+    private async Task<List<string>> TabNamesOfCategoryAsync(int categoryId)
+    {
+        var tabs = await _db.ShiftTabCategories.Where(x => x.ShiftCategoryId == categoryId)
+            .Select(x => x.ShiftTab)
+            .OrderBy(t => t.SortOrder).ThenBy(t => t.NameEn)
+            .Select(t => new { t.NameEn, t.NameHe })
+            .ToListAsync();
+        return tabs.Select(t => IsHebrewUi() ? t.NameHe : t.NameEn).ToList();
     }
 
     public async Task<IActionResult> OnPostDeleteCategoryAsync(int categoryId, bool confirmed = false)
@@ -1015,7 +1035,8 @@ public class BlueprintsModel : PageModel
         }
 
         var (shiftTypeCount, memberCount) = await _categoryService.GetUsageAsync(categoryId);
-        if ((shiftTypeCount > 0 || memberCount > 0) && !confirmed)
+        var tabCount = await _db.ShiftTabCategories.CountAsync(x => x.ShiftCategoryId == categoryId);
+        if ((shiftTypeCount > 0 || memberCount > 0 || tabCount > 0) && !confirmed)
         {
             TempData["ErrorMessage"] = IsHebrewUi()
                 ? $"הקטגוריה '{category.DisplayName}' בשימוש ({shiftTypeCount} משמרות, {memberCount} משתמשים). יש לאשר מחיקה."

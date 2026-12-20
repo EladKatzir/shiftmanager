@@ -16292,7 +16292,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>You don't have permission to manage tabs for this molecule.</value>
   </data>
   <data name="Tabs_Error_InvalidSelection" xml:space="preserve">
-    <value>One or more selected companies or shift types are outside this molecule's scope.</value>
+    <value>One or more selected companies, categories or shift types are outside this molecule's scope.</value>
   </data>
   <data name="Tabs_Success_Created" xml:space="preserve">
     <value>Tab '{0}' created.</value>
@@ -19609,5 +19609,80 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="Grants_AddUserMgmtGrantsWarn" xml:space="preserve">
     <value>Note: none of these seven grants is checked anywhere in the app today, so adding them changes nothing. Who sees and edits users is controlled by ManageJoinRequests and EditCompanyUsers on the role template.</value>
+  </data>
+  <data name="Tabs_CategoriesHint" xml:space="preserve">
+    <value>Tick a category to show all of its shift types on this tab, including shift types added to it later. You can also tick single shift types.</value>
+  </data>
+  <data name="Tabs_ViaCategoryNote" xml:space="preserve">
+    <value>Included through its category</value>
+  </data>
+  <data name="Tabs_CategoryEmpty" xml:space="preserve">
+    <value>No shift types in this calendar yet</value>
+  </data>
+  <data name="Tabs_EmptyTabWarning" xml:space="preserve">
+    <value>These tabs show no shift types yet, only the rows shown on every tab: {0}. Tick a shift type, or a category that has shift types in this calendar.</value>
+  </data>
+  <data name="Tabs_NoShiftTypesChip" xml:space="preserve">
+    <value>No shift types</value>
+  </data>
+  <data name="Blueprints_CategoriesTabsHint" xml:space="preserve">
+    <value>Each calendar tab can show a chosen set of these categories:</value>
+  </data>
+  <data name="Blueprints_CategoryTabsNote" xml:space="preserve">
+    <value>Shown on calendar tabs: {0}. After the delete, a tab that had only this category ticked will show all shift types.</value>
+  </data>
+  <data name="AuditEntity_ShiftTabCategory" xml:space="preserve">
+    <value>Calendar Tab Category</value>
+  </data>
+  <data name="Help_FAQ_TabsCategories_Q" xml:space="preserve">
+    <value>How do I show shift categories on a tab?</value>
+  </data>
+  <data name="Help_FAQ_TabsCategories_A" xml:space="preserve">
+    <value>In Calendar Tabs, edit the tab: its shift types are listed under their categories. Tick a category to show all of its shift types on the tab, including shift types added to the category later; on the calendar each ticked category is its own group. You can still tick single shift types, for example ones with no category. The same category can be on several tabs. Shared categories are created, named and filled in Shift Blueprints (or added from the tab with "Shared with all tabs"). A tab can also have categories of its own: choose "Only this tab" when adding a category, name it and tick the shift types that go in it; on the By Shift view they are one group, and no other tab sees it. Choosing categories for a tab only changes what the tab shows: who may be assigned to a shift stays the same.</value>
+  </data>
+  <data name="AuditEntity_ShiftTabGroup" xml:space="preserve">
+    <value>Calendar Tab Own Category</value>
+  </data>
+  <data name="Tabs_OwnCategoriesLegend" xml:space="preserve">
+    <value>Categories of this tab</value>
+  </data>
+  <data name="Tabs_OwnCategoriesHint" xml:space="preserve">
+    <value>A category only this tab has. Name it and tick the shift types that belong in it; on the calendar's By Shift view they are drawn as one group. To use a category on other tabs too, add it as a shared category.</value>
+  </data>
+  <data name="Tabs_AddCategory" xml:space="preserve">
+    <value>Add category</value>
+  </data>
+  <data name="Tabs_NewCategoryName" xml:space="preserve">
+    <value>Category name</value>
+  </data>
+  <data name="Tabs_ScopeOwn" xml:space="preserve">
+    <value>Only this tab</value>
+  </data>
+  <data name="Tabs_ScopeShared" xml:space="preserve">
+    <value>Shared with all tabs</value>
+  </data>
+  <data name="Tabs_ScopeSharedHint" xml:space="preserve">
+    <value>A shared category also appears in Shift Blueprints and can be ticked on any tab. It starts with no shift types: add them in Shift Blueprints.</value>
+  </data>
+  <data name="Tabs_ScopeSharedNoGrant" xml:space="preserve">
+    <value>You do not have permission to create shared categories.</value>
+  </data>
+  <data name="Tabs_OwnCategoryRemove" xml:space="preserve">
+    <value>Remove category</value>
+  </data>
+  <data name="Tabs_OwnCategoryEmpty" xml:space="preserve">
+    <value>Tick the shift types that belong in this category.</value>
+  </data>
+  <data name="Tabs_OwnCategoryNote" xml:space="preserve">
+    <value>In this tab's category {0}</value>
+  </data>
+  <data name="Tabs_OwnCategoryWord" xml:space="preserve">
+    <value>Tab category</value>
+  </data>
+  <data name="Tabs_SharedCategoryCreated" xml:space="preserve">
+    <value>Shared category “{0}” created. It has no shift types yet: add them in Shift Blueprints, then tick it here.</value>
+  </data>
+  <data name="Tabs_Error_CategoryName" xml:space="preserve">
+    <value>Enter a category name of up to 60 characters that is not already used.</value>
   </data>
 </root>

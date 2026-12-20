@@ -723,7 +723,13 @@ public class ShiftsModel : PageModel
 
         // Group the by-shift view by category — but only when at least one shift type is actually
         // categorized, so molecules not yet using categories keep the flat layout.
-        var shiftGroups = await BuildShiftCategoryGroupsAsync(moleculeId, rows);
+        // The tab's OWN categories (not shared with other tabs) group the rows its shift types are put in; a row in one belongs to it, not to the
+        // shift type's shared category. No tab, or a tab without own categories = exactly the shared grouping.
+        var tabOwnCategories = Tab.HasValue
+            ? await _tabService.GetOwnCategoriesForTabAsync(Tab.Value) ?? new List<TabOwnCategory>()
+            : new List<TabOwnCategory>();
+        ApplyTabOwnCategories(rows, tabOwnCategories);
+        var shiftGroups = await BuildShiftCategoryGroupsAsync(moleculeId, rows, tabOwnCategories);
 
         CalendarData = new ExcelCalendarTableViewModel
         {
@@ -739,7 +745,7 @@ public class ShiftsModel : PageModel
         };
         // Plan 11 (A2, A.3.7): the colour key = the coloured custom types whose row is drawn (the desk-hidden and Just-mine-narrowed set), in row order.
         CalendarData.TypeColorLegend = typeColorLegend;
-        CalendarData.RowOrderDefaults = await ShiftRowOrderDefaultsAsync(moleculeId, wholeCalendarQuery, shiftTypesOfTheTab, rows, shiftGroups);
+        CalendarData.RowOrderDefaults = await ShiftRowOrderDefaultsAsync(moleculeId, wholeCalendarQuery, shiftTypesOfTheTab, rows, shiftGroups, tabOwnCategories);
         CalendarData.RowMode = "Shifts";
         CalendarData.AnnotationConfig = AnnotationConfig.ForShifts(moleculeId, jobTypeId, Tab);
         CalendarData.DraftSessionId = ActiveDraftId;
@@ -768,6 +774,17 @@ public class ShiftsModel : PageModel
         // roster and per-cell ghosting below. It is always built so per-cell ghosting resolves; when Tab is
         // null/All, ShiftIsOnActiveTab short-circuits to true.
         _tabOfShiftType = await _tabService.GetShiftTypeTabMapAsync(moleculeId, jobTypeId);
+
+        // Categories the active tab ticks: the By Person accordions follow them (only those categories draw an accordion; everybody else
+        // stays under their desk). A view setting only - the roster, the cross-over rule and who may be assigned are unchanged. Null
+        // (no tab, or a tab that ticks no category) = every category, as before.
+        IReadOnlySet<int>? tabCategoryIds = null;
+        if (Tab.HasValue)
+        {
+            var ticked = await _tabService.GetCategoryIdsForTabAsync(Tab.Value);
+            if (ticked.Count > 0)
+                tabCategoryIds = ticked;
+        }
 
         // Tab (לשונית): the assign bottom-sheet's shift-type dropdown offers the tab's + shared/HOME/OFFLINE
         // shifts (empty selection = all) — the same tab view as by-shift, from the same map.
@@ -898,7 +915,7 @@ public class ShiftsModel : PageModel
             // EACH of their categories (mirrored rows); everyone else falls under their Company header. This
             // is the single grouping engine that superseded the old PrimaryShiftType/tech + flat paths.
             (rows, groups) = await BuildCategoryGroupedRowsAsync(
-                users, moleculeId, instances, assignments, overlays, localizedShiftNames, textEntries, overviewNotes);
+                users, moleculeId, instances, assignments, overlays, localizedShiftNames, textEntries, overviewNotes, tabCategoryIds);
         }
 
         CalendarData = new ExcelCalendarTableViewModel
@@ -926,7 +943,7 @@ public class ShiftsModel : PageModel
             .ToList();
         // BuildUserBasedCalendarAsync only runs when Mode == "user" (see OnGet routing).
         if (users.Count != wholeRoster.Count)
-            CalendarData.RowOrderDefaults = await UserRowOrderDefaultsAsync(wholeRoster, moleculeId, rows, groups);
+            CalendarData.RowOrderDefaults = await UserRowOrderDefaultsAsync(wholeRoster, moleculeId, rows, groups, tabCategoryIds);
         CalendarData.RowMode = "Users";
         CalendarData.AnnotationConfig = AnnotationConfig.ForShifts(moleculeId, jobTypeId, Tab);
         CalendarData.DraftSessionId = ActiveDraftId;
@@ -943,7 +960,7 @@ public class ShiftsModel : PageModel
     /// </summary>
     private async Task<Dictionary<string, List<string>>?> ShiftRowOrderDefaultsAsync(
         int moleculeId, IQueryable<ShiftType> wholeCalendarQuery, List<ShiftType> shiftTypesOfTheTab,
-        List<ExcelCalendarRow> shownRows, List<ExcelCalendarGroup>? shownGroups)
+        List<ExcelCalendarRow> shownRows, List<ExcelCalendarGroup>? shownGroups, IReadOnlyList<TabOwnCategory>? tabOwnCategories = null)
     {
         // With a tab the rows it leaves out are loaded here: the same query and order, without the tab.
         var whole = Tab.HasValue
@@ -958,7 +975,8 @@ public class ShiftsModel : PageModel
             Id = $"shift-{st.Id}",
             GroupId = st.CategoryId.HasValue ? $"category-{st.CategoryId.Value}" : null
         }).ToList();
-        var wholeGroups = await BuildShiftCategoryGroupsAsync(moleculeId, wholeRows);
+        ApplyTabOwnCategories(wholeRows, tabOwnCategories);
+        var wholeGroups = await BuildShiftCategoryGroupsAsync(moleculeId, wholeRows, tabOwnCategories);
         return CalendarRowOrderDefaults.WhenPartial(wholeRows, wholeGroups, shownRows, shownGroups);
     }
 
@@ -967,13 +985,14 @@ public class ShiftsModel : PageModel
     /// page's own grouping (distribution lists or categories) builds for the WHOLE roster, with no cell data (only ids and order are read).
     /// </summary>
     private async Task<Dictionary<string, List<string>>?> UserRowOrderDefaultsAsync(
-        List<AppUser> wholeRoster, int moleculeId, List<ExcelCalendarRow> shownRows, List<ExcelCalendarGroup>? shownGroups)
+        List<AppUser> wholeRoster, int moleculeId, List<ExcelCalendarRow> shownRows, List<ExcelCalendarGroup>? shownGroups,
+        IReadOnlySet<int>? tabCategoryIds = null)
     {
         var (wholeRows, wholeGroups) = SelectedDistributionListIds.Any()
             ? await BuildListGroupedRowsAsync(wholeRoster, SelectedDistributionListIds, moleculeId,
                 new(), new(), new(), new(), new(), new())
             : await BuildCategoryGroupedRowsAsync(wholeRoster, moleculeId,
-                new(), new(), new(), new(), new(), new());
+                new(), new(), new(), new(), new(), new(), tabCategoryIds);
         return CalendarRowOrderDefaults.WhenPartial(wholeRows, wholeGroups, shownRows, shownGroups);
     }
 
@@ -1188,7 +1207,8 @@ public class ShiftsModel : PageModel
         Dictionary<(int UserId, DateOnly Date), FyiOverlayData> overlays,
         Dictionary<int, string> localizedShiftNames,
         Dictionary<(int UserId, DateOnly Date), List<(int Id, string Text)>> textEntries,
-        Dictionary<(int UserId, DateOnly Date), string> overviewNotes)
+        Dictionary<(int UserId, DateOnly Date), string> overviewNotes,
+        IReadOnlySet<int>? onlyCategoryIds = null)
     {
         var rows = new List<ExcelCalendarRow>();
         var groups = new List<ExcelCalendarGroup>();
@@ -1225,6 +1245,9 @@ public class ShiftsModel : PageModel
         // Category accordions in service order; the same participant can appear under several (mirrored rows).
         foreach (var cat in categories)
         {
+            // A tab that ticks categories draws accordions for those only; the others fall to the desk groups below (nobody is lost).
+            if (onlyCategoryIds != null && !onlyCategoryIds.Contains(cat.Id))
+                continue;
             if (!byCategory.TryGetValue(cat.Id, out var memberIdSet))
                 continue;
             var members = users.Where(u => memberIdSet.Contains(u.Id)).OrderBy(u => u.DisplayName).ToList();
@@ -1277,15 +1300,48 @@ public class ShiftsModel : PageModel
         return (rows, groups);
     }
 
+    /// <summary>The by-shift group id of a tab's own category (never collides with <c>category-{id}</c> or <c>category-other</c>).</summary>
+    internal static string TabOwnGroupId(int ownCategoryId) => $"tabgroup-{ownCategoryId}";
+
+    /// <summary>Moves the rows of the shift types a tab put in one of its OWN categories into that category's group (an own category wins over the
+    /// shift type's shared category on this tab). Rows are <c>shift-{shiftTypeId}</c>; nothing else is touched.</summary>
+    internal static void ApplyTabOwnCategories(List<ExcelCalendarRow> rows, IReadOnlyList<TabOwnCategory>? tabOwnCategories)
+    {
+        if (tabOwnCategories is null || tabOwnCategories.Count == 0)
+            return;
+        var groupOfShiftType = new Dictionary<int, string>();
+        foreach (var own in tabOwnCategories)
+            foreach (var shiftTypeId in own.ShiftTypeIds)
+                groupOfShiftType[shiftTypeId] = TabOwnGroupId(own.Id);
+        const string prefix = "shift-";
+        foreach (var row in rows)
+            if (row.Id.StartsWith(prefix, StringComparison.Ordinal)
+                && int.TryParse(row.Id.AsSpan(prefix.Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id)
+                && groupOfShiftType.TryGetValue(id, out var groupId))
+                row.GroupId = groupId;
+    }
+
     /// <summary>
     /// Groups the by-shift view rows by their owning ShiftCategory. Returns null (flat layout) when no shift
     /// type in the molecule is categorized, so molecules not yet using categories are unaffected. Shift rows
     /// already carry their GroupId ("category-{id}" or null); uncategorized rows collect under an "Other" group.
     /// </summary>
-    private async Task<List<ExcelCalendarGroup>?> BuildShiftCategoryGroupsAsync(int moleculeId, List<ExcelCalendarRow> rows)
+    private async Task<List<ExcelCalendarGroup>?> BuildShiftCategoryGroupsAsync(
+        int moleculeId, List<ExcelCalendarRow> rows, IReadOnlyList<TabOwnCategory>? tabOwnCategories = null)
     {
         var categories = await _categoryService.GetCategoriesForMoleculeAsync(moleculeId);
-        if (categories.Count == 0 || rows.All(r => string.IsNullOrEmpty(r.GroupId)))
+        var ownCategories = tabOwnCategories ?? Array.Empty<TabOwnCategory>();
+
+        // A row whose category is not one of this molecule's active categories (an area-wide shift type that carries ANOTHER molecule's
+        // category, or an inactive one) has no accordion to sit in and would render nowhere: treat it as uncategorized so it lands in the
+        // trailing "Other" group.
+        var knownGroupIds = categories.Select(c => $"category-{c.Id}")
+            .Concat(ownCategories.Select(oc => TabOwnGroupId(oc.Id))).ToHashSet();
+        foreach (var r in rows)
+            if (!string.IsNullOrEmpty(r.GroupId) && !knownGroupIds.Contains(r.GroupId))
+                r.GroupId = null;
+
+        if ((categories.Count == 0 && ownCategories.Count == 0) || rows.All(r => string.IsNullOrEmpty(r.GroupId)))
             return null;
 
         var groups = new List<ExcelCalendarGroup>();
@@ -1303,6 +1359,23 @@ public class ShiftsModel : PageModel
                 SortOrder = sortOrder++,
                 Color = cat.Color,
                 MemberCount = count
+            });
+        }
+
+        // The tab's own categories follow the shared ones, in the order the tab lists them.
+        foreach (var own in ownCategories.OrderBy(oc => oc.SortOrder).ThenBy(oc => oc.Id))
+        {
+            var ownGroupId = TabOwnGroupId(own.Id);
+            var ownCount = rows.Count(r => r.GroupId == ownGroupId);
+            if (ownCount == 0)
+                continue;
+            groups.Add(new ExcelCalendarGroup
+            {
+                Id = ownGroupId,
+                Name = own.Name,
+                SortOrder = sortOrder++,
+                Color = ColorUtilities.SanitizeHexColor(own.Color),
+                MemberCount = ownCount
             });
         }
 

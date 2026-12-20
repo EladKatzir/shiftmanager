@@ -59,6 +59,7 @@ public sealed class HelpPagesContentTests
     [InlineData("Help_FAQ_NotesNotify")]
     [InlineData("Help_FAQ_TabsCreate")]
     [InlineData("Help_FAQ_TabsShiftTypes")]
+    [InlineData("Help_FAQ_TabsCategories")]
     [InlineData("Help_FAQ_HideShiftType")]
     [InlineData("Help_FAQ_EditShiftTypeName")]
     [InlineData("Help_FAQ_ShiftTypeColor")]

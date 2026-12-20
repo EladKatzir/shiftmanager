@@ -157,9 +157,14 @@ internal sealed class TabsEditorKit : IAsyncDisposable
     /// The localizer echoes keys unless a real one is given; the shift-type resolver follows NameHe / NameEn.
     /// </summary>
     public TabsIndexModel Page(IEnumerable<int> managedMolecules, int? ownDesk = null, IStringLocalizer<SharedResources>? localizer = null,
-        ICompanyLocalizationService? names = null, int userId = Admin, IEnumerable<JobType>? jobTypes = null, bool authenticated = true)
+        ICompanyLocalizationService? names = null, int userId = Admin, IEnumerable<JobType>? jobTypes = null, bool authenticated = true,
+        bool canManageCategories = false)
     {
         var grants = new Mock<IGrantService>();
+        // ManageShiftCategories on a molecule (the Tabs page's "shared with all tabs" choice); off unless a test asks for it.
+        grants.Setup(g => g.HasGrantWithScopeAsync(It.IsAny<int>(), "ManageShiftCategories", It.IsAny<int?>(), It.IsAny<int?>(),
+                It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>()))
+            .ReturnsAsync(canManageCategories);
         grants.Setup(g => g.GetAccessibleMoleculeIdsForGrantAsync(It.IsAny<int>(), "ManageCalendarTabs"))
             .ReturnsAsync(managedMolecules.ToList());
 

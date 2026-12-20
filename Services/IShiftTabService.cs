@@ -57,8 +57,28 @@ public interface IShiftTabService
     Task<bool> SetShiftTypesForTabAsync(int tabId, IReadOnlyCollection<int> shiftTypeIds);
     /// <summary>The companies assigned to a tab (empty = no restriction).</summary>
     Task<HashSet<int>> GetCompanyIdsForTabAsync(int tabId);
-    /// <summary>The shift types assigned to a tab (empty = no restriction).</summary>
+    /// <summary>The shift types ticked directly on a tab: the EXPLICIT picks only, not what the tab shows (a ticked category adds its shift
+    /// types; see <see cref="ShiftCalendarQueries.TabShowsShiftType"/>). Empty with no ticked category = no restriction.</summary>
     Task<HashSet<int>> GetShiftTypeIdsForTabAsync(int tabId);
+    /// <summary>Replaces the tab's category set: the shift categories whose shift types the tab shows (view only, never eligibility).
+    /// Rejects (returns false, no change) if ANY id is not an active category of the tab's molecule (IDOR guard).
+    /// Empty (with no shift-type picks) = no restriction.</summary>
+    Task<bool> SetCategoriesForTabAsync(int tabId, IReadOnlyCollection<int> categoryIds);
+    /// <summary>The categories ticked on a tab.</summary>
+    Task<HashSet<int>> GetCategoryIdsForTabAsync(int tabId);
+
+    /// <summary>The tab's OWN categories (not shared with other tabs), in strip order, each with the shift types put in it. A view grouping
+    /// only: its members are also explicit picks of the tab (<see cref="GetShiftTypeIdsForTabAsync"/>), so the tab's shift-type set is unchanged.</summary>
+    Task<List<TabOwnCategory>> GetOwnCategoriesForTabAsync(int tabId);
+
+    /// <summary>
+    /// Replaces the tab's own categories with <paramref name="categories"/> (list order = display order). Id 0 = a new category. Every member must
+    /// already be a shift-type pick of the tab (call <see cref="SetShiftTypesForTabAsync"/> first), a shift type is in at most one own category, names are
+    /// 1..<see cref="ShiftTabGroup.MaxNameLength"/> characters and unique within the tab (case-insensitive), at most <see cref="ShiftTabGroup.MaxPerTab"/>
+    /// categories. Returns false and changes NOTHING when any rule fails or an Id is not one of the tab's. A category left out is deleted; its
+    /// shift types stay on the tab, ungrouped. Announces <c>Updated</c>.
+    /// </summary>
+    Task<bool> SetOwnCategoriesAsync(int tabId, IReadOnlyList<TabOwnCategoryInput> categories);
 
     // ---- Live refresh ----
     /// <summary>FX-2 round 3: tells the open Shifts calendar of this tab that its tab strip changed. The writers above stay silent while a
@@ -68,9 +88,10 @@ public interface IShiftTabService
     // ---- Phase E: calendar-integration projections ----
     /// <summary>
     /// shiftTypeId → the set of tab ids whose EFFECTIVE shift-type set contains it, for one (molecule,
-    /// jobtype). A tab with an explicit selection contributes those ids; a tab with NO selection expands
-    /// to every molecule+jobtype shift type ("empty = all"); HOME/OFFLINE + null-jobtype shared shift
-    /// types map to EVERY tab (PF7 — never ghosted / never hidden). Powers by-user cross-over + ghosting.
+    /// jobtype), by <see cref="ShiftCalendarQueries.TabShowsShiftType"/>: a tab shows its explicit picks plus every shift type of its
+    /// ticked categories; a tab that ticks NO shift type and NO category expands to every molecule+jobtype shift type ("empty =
+    /// all"); HOME/OFFLINE + null-jobtype shared shift types map to EVERY tab (PF7 — never ghosted / never hidden). Powers by-user
+    /// cross-over + ghosting.
     /// </summary>
     Task<Dictionary<int, HashSet<int>>> GetShiftTypeTabMapAsync(int moleculeId, int? jobTypeId);
 
@@ -87,3 +108,9 @@ public interface IShiftTabService
     /// <summary>Upserts the user's remembered tab for a (molecule, jobtype) (null = explicit "All").</summary>
     Task SetLastTabAsync(int userId, int moleculeId, int? jobTypeId, int? tabId);
 }
+
+/// <summary>A tab's own category as the calendar and the Tabs page read it.</summary>
+public sealed record TabOwnCategory(int Id, string Name, string? Color, int SortOrder, IReadOnlyList<int> ShiftTypeIds);
+
+/// <summary>One own category as the Tabs page posts it: <c>Id</c> 0 = new; <c>Color</c> is sanitised by the service (strict #RRGGBB or none).</summary>
+public sealed record TabOwnCategoryInput(int Id, string Name, string? Color, IReadOnlyCollection<int> ShiftTypeIds);

@@ -98,8 +98,8 @@ public class GetShiftsDataModel : PageModel
             // Tab (לשונית): keep the shadow refresh aligned with the server render — filter instances to the
             // active tab's effective shift-type set via the ShiftTabShiftType join. Semantics match the page:
             //   tab omitted / tab==0            → "All": no restriction.
-            //   real tab with selection         → its shift types ∪ shared/HOME/OFFLINE (PF7).
-            //   real tab with empty selection   → all job-type shifts (no restriction).
+            //   real tab with selection         → its shift types ∪ its categories' shift types ∪ shared/HOME/OFFLINE (PF7).
+            //   real tab ticking nothing        → all job-type shifts (no restriction).
             //   UNKNOWN / deleted / hidden / foreign id → graceful fallback: return ALL data (never match-nothing) so a
             //                                     peer whose tab was deleted mid-session doesn't blank (CON-4).
             // NOTE: `instances` is already materialized above, so i.ShiftType.IsHome/IsOffline are LINQ-to-objects
@@ -116,15 +116,22 @@ public class GetShiftsDataModel : PageModel
                 if (tabExists)
                 {
                     var tabShiftTypeIds = await _tabService.GetShiftTypeIdsForTabAsync(tab.Value);
-                    if (tabShiftTypeIds.Count > 0)
+                    var tabCategoryIds = await _tabService.GetCategoryIdsForTabAsync(tab.Value);
+                    if (tabShiftTypeIds.Count > 0 || tabCategoryIds.Count > 0)
+                    {
+                        // What the tab shows = its ticked shift types + the shift types of its ticked categories (the page's own rule, once,
+                        // in the tab map); a tab that ticks only a category has no explicit ids, so the explicit set alone would show nothing.
+                        var shownOnTab = ShiftCalendarQueries.ShiftTypeIdsOnTab(
+                            await _tabService.GetShiftTypeTabMapAsync(moleculeId, jobTypeId), tab.Value);
                         // null-jobtype "shared" clause gated on jobTypeId so a Tech calendar (all shifts
                         // null-jobtype) honors the explicit set instead of showing everything (matches page render).
                         instances = instances.Where(i => i.ShiftType != null &&
-                            (tabShiftTypeIds.Contains(i.ShiftTypeId)
+                            (shownOnTab.Contains(i.ShiftTypeId)
                              || (jobTypeId.HasValue && i.ShiftType.JobTypeId == null)
                              || i.ShiftType.IsHome || i.ShiftType.IsOffline))
                             .ToList();
-                    // empty selection → no filter (all)
+                    }
+                    // nothing ticked (no shift types, no categories) → no filter (all)
                 }
                 // unknown tab → no filter (graceful fallback)
             }

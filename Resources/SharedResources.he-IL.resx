@@ -16252,7 +16252,7 @@
     <value>אין לך הרשאה לנהל לשוניות במולקולה זו.</value>
   </data>
   <data name="Tabs_Error_InvalidSelection" xml:space="preserve">
-    <value>דסק או סוג משמרת שנבחרו הם מחוץ למולקולה זו.</value>
+    <value>דסק, קטגוריה או סוג משמרת שנבחרו הם מחוץ למולקולה זו.</value>
   </data>
   <data name="Tabs_Success_Created" xml:space="preserve">
     <value>הלשונית '{0}' נוצרה.</value>
@@ -19569,5 +19569,80 @@
   </data>
   <data name="Grants_AddUserMgmtGrantsWarn" xml:space="preserve">
     <value>שימו לב: אף אחת משבע ההרשאות האלה אינה נבדקת היום באפליקציה, ולכן הוספתן אינה משנה דבר. מי רואה ועורך משתמשים נקבע לפי ManageJoinRequests ו-EditCompanyUsers בתבנית התפקיד.</value>
+  </data>
+  <data name="Tabs_CategoriesHint" xml:space="preserve">
+    <value>סמנו קטגוריה כדי להציג בלשונית את כל סוגי המשמרת שלה, גם כאלה שיתווספו אליה בהמשך. אפשר גם לסמן סוגי משמרת בודדים.</value>
+  </data>
+  <data name="Tabs_ViaCategoryNote" xml:space="preserve">
+    <value>כלול דרך הקטגוריה</value>
+  </data>
+  <data name="Tabs_CategoryEmpty" xml:space="preserve">
+    <value>אין עדיין סוגי משמרת בלוח זה</value>
+  </data>
+  <data name="Tabs_EmptyTabWarning" xml:space="preserve">
+    <value>הלשוניות האלה עדיין לא מציגות אף סוג משמרת, רק את השורות שמוצגות בכל הלשוניות: {0}. סמנו סוג משמרת, או קטגוריה שיש בה סוגי משמרת בלוח זה.</value>
+  </data>
+  <data name="Tabs_NoShiftTypesChip" xml:space="preserve">
+    <value>אין סוגי משמרת</value>
+  </data>
+  <data name="Blueprints_CategoriesTabsHint" xml:space="preserve">
+    <value>כל לשונית בלוח יכולה להציג קבוצה נבחרת מהקטגוריות האלה:</value>
+  </data>
+  <data name="Blueprints_CategoryTabsNote" xml:space="preserve">
+    <value>מוצגת בלשוניות הלוח: {0}. אחרי המחיקה, לשונית שסומנה בה רק קטגוריה זו תציג את כל סוגי המשמרת.</value>
+  </data>
+  <data name="AuditEntity_ShiftTabCategory" xml:space="preserve">
+    <value>קטגוריה בלשונית לוח</value>
+  </data>
+  <data name="Help_FAQ_TabsCategories_Q" xml:space="preserve">
+    <value>איך מציגים קטגוריות שיבוץ בלשונית?</value>
+  </data>
+  <data name="Help_FAQ_TabsCategories_A" xml:space="preserve">
+    <value>בעמוד לשוניות לוח ערכו את הלשונית: סוגי המשמרת שלה מופיעים תחת הקטגוריות שלהם. סמנו קטגוריה כדי להציג בלשונית את כל סוגי המשמרת שלה, גם כאלה שיתווספו לקטגוריה בהמשך; בלוח כל קטגוריה מסומנת מוצגת כקבוצה משלה. אפשר עדיין לסמן סוגי משמרת בודדים, למשל כאלה שאין להם קטגוריה. אותה קטגוריה יכולה להופיע בכמה לשוניות. קטגוריות משותפות יוצרים, נותנים להן שם וממלאים אותן בעמוד תבניות משמרות (או מוסיפים מהלשונית עצמה באפשרות "משותפת לכל הלשוניות"). ללשונית יכולות להיות גם קטגוריות משלה: בחרו "הלשונית הזו בלבד" בהוספת קטגוריה, תנו לה שם וסמנו את סוגי המשמרת שנכנסים אליה; בתצוגה "לפי משמרת" הם קבוצה אחת, ושום לשונית אחרת לא רואה אותה. בחירת קטגוריות ללשונית משנה רק את מה שהלשונית מציגה: מי שאפשר לשבץ למשמרת נשאר אותו דבר.</value>
+  </data>
+  <data name="AuditEntity_ShiftTabGroup" xml:space="preserve">
+    <value>קטגוריה של לשונית לוח (פרטית)</value>
+  </data>
+  <data name="Tabs_OwnCategoriesLegend" xml:space="preserve">
+    <value>קטגוריות של הלשונית</value>
+  </data>
+  <data name="Tabs_OwnCategoriesHint" xml:space="preserve">
+    <value>קטגוריה שיש רק ללשונית הזו. תנו לה שם וסמנו את סוגי המשמרת ששייכים אליה; בתצוגה "לפי משמרת" בלוח הם מוצגים כקבוצה אחת. כדי להשתמש בקטגוריה גם בלשוניות אחרות, הוסיפו אותה כקטגוריה משותפת.</value>
+  </data>
+  <data name="Tabs_AddCategory" xml:space="preserve">
+    <value>הוספת קטגוריה</value>
+  </data>
+  <data name="Tabs_NewCategoryName" xml:space="preserve">
+    <value>שם הקטגוריה</value>
+  </data>
+  <data name="Tabs_ScopeOwn" xml:space="preserve">
+    <value>הלשונית הזו בלבד</value>
+  </data>
+  <data name="Tabs_ScopeShared" xml:space="preserve">
+    <value>משותפת לכל הלשוניות</value>
+  </data>
+  <data name="Tabs_ScopeSharedHint" xml:space="preserve">
+    <value>קטגוריה משותפת מופיעה גם בתבניות משמרות ואפשר לסמן אותה בכל לשונית. היא נוצרת בלי סוגי משמרת: מוסיפים אותם בתבניות משמרות.</value>
+  </data>
+  <data name="Tabs_ScopeSharedNoGrant" xml:space="preserve">
+    <value>אין לך הרשאה ליצור קטגוריות משותפות.</value>
+  </data>
+  <data name="Tabs_OwnCategoryRemove" xml:space="preserve">
+    <value>הסרת הקטגוריה</value>
+  </data>
+  <data name="Tabs_OwnCategoryEmpty" xml:space="preserve">
+    <value>סמנו את סוגי המשמרת ששייכים לקטגוריה הזו.</value>
+  </data>
+  <data name="Tabs_OwnCategoryNote" xml:space="preserve">
+    <value>בקטגוריה {0} של הלשונית</value>
+  </data>
+  <data name="Tabs_OwnCategoryWord" xml:space="preserve">
+    <value>קטגוריית לשונית</value>
+  </data>
+  <data name="Tabs_SharedCategoryCreated" xml:space="preserve">
+    <value>הקטגוריה המשותפת “{0}” נוצרה. עדיין אין בה סוגי משמרת: הוסיפו אותם בתבניות משמרות ואז סמנו אותה כאן.</value>
+  </data>
+  <data name="Tabs_Error_CategoryName" xml:space="preserve">
+    <value>הזינו שם קטגוריה באורך של עד 60 תווים שעוד לא בשימוש.</value>
   </data>
 </root>

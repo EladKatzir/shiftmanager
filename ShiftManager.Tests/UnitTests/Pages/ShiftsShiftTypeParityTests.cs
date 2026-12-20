@@ -258,6 +258,86 @@ public sealed class ShiftsShiftTypeParityTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task ACategoryTab_ShowsItsCategorysTypesAndTheAlwaysOnRows_AndThePageAndTheValidatorAgree()
+    {
+        // A tab that ticks only a category (no explicit shift types): the rows are the category's types + the rows on every tab, on the page,
+        // in the By Person shift-type list, and for the note validator, which reads the same map.
+        _world.Db.ShiftCategories.Add(new ShiftCategory { Id = 9100, MoleculeId = W.Molecule1, Name = "Evenings", DisplayName = "Evenings" });
+        await _world.Db.SaveChangesAsync();
+        (await _world.Db.ShiftTypes.FindAsync(W.AlhutEvening))!.CategoryId = 9100;
+        var tab = new ShiftTab { MoleculeId = W.Molecule1, JobTypeId = W.Alhut, NameEn = "Evenings tab", NameHe = "ערבים", SortOrder = 50 };
+        _world.Db.ShiftTabs.Add(tab);
+        await _world.Db.SaveChangesAsync();
+        _world.Db.ShiftTabCategories.Add(new ShiftTabCategory { ShiftTabId = tab.Id, ShiftCategoryId = 9100 });
+        await _world.Db.SaveChangesAsync();
+        var expected = new[] { W.AlhutEvening, W.SharedTactical, W.HomeShared, W.OfflineAlhut, W.HomePmAlhut, W.AreaShared };
+
+        var byShift = Model(W.Molecule1, W.Alhut, tab.Id);
+        await byShift.BuildShiftBasedCalendarAsync(W.Molecule1, W.Alhut);
+        ShiftTypeIdsOf(byShift.CalendarData.Rows).Should().BeEquivalentTo(expected);
+
+        var byPerson = Model(W.Molecule1, W.Alhut, tab.Id);
+        await byPerson.BuildUserBasedCalendarAsync(W.Molecule1, W.Alhut);
+        byPerson.ShiftTypes.Select(st => st.Id).Should().BeEquivalentTo(expected);
+
+        using var validatorDb = _world.ContextFor(W.Desk7);
+        var validator = W.Validator(validatorDb);
+        var accepted = new List<int>();
+        foreach (var shiftTypeId in _world.Db.ShiftTypes.Select(st => st.Id).ToList())
+        {
+            var anchor = new CellAnchor(CalendarRef.Shifts(W.Molecule1, W.Alhut, tab.Id), AnnotationAnchorKind.ShiftSlot, W.D, shiftTypeId);
+            if ((await validator.ValidateAsync(anchor)).Ok)
+                accepted.Add(shiftTypeId);
+        }
+        accepted.Should().BeEquivalentTo(expected, "a note on a shift row the tab draws is accepted, and on one it does not draw is refused");
+
+        var roster = new List<int>();
+        foreach (var userId in W.AllUserIds)
+        {
+            var anchor = new CellAnchor(CalendarRef.Shifts(W.Molecule1, W.Alhut, tab.Id), AnnotationAnchorKind.PersonDay, W.D, userId);
+            if ((await validator.ValidateAsync(anchor)).Ok)
+                roster.Add(userId);
+        }
+        UserIdsOf(byPerson.CalendarData.Rows).Should().BeEquivalentTo(roster, "the By Person roster and the validator agree on a category tab too");
+    }
+
+    [Fact]
+    public async Task ATabsOwnCategory_GroupsItsRows_WithoutChangingWhichRowsTheTabShows()
+    {
+        var tab = new ShiftTab { MoleculeId = W.Molecule1, JobTypeId = W.Alhut, NameEn = "Own cats", NameHe = "משלי", SortOrder = 60 };
+        _world.Db.ShiftTabs.Add(tab);
+        await _world.Db.SaveChangesAsync();
+        var svc = new ShiftTabService(_world.Db);
+        (await svc.SetShiftTypesForTabAsync(tab.Id, new[] { W.AlhutMorning, W.AlhutEvening })).Should().BeTrue();
+        var withoutOwn = Model(W.Molecule1, W.Alhut, tab.Id);
+        await withoutOwn.BuildShiftBasedCalendarAsync(W.Molecule1, W.Alhut);
+
+        (await svc.SetOwnCategoriesAsync(tab.Id, new[] { new TabOwnCategoryInput(0, "Evenings", "#112233", new[] { W.AlhutEvening }) })).Should().BeTrue();
+        var withOwn = Model(W.Molecule1, W.Alhut, tab.Id);
+        await withOwn.BuildShiftBasedCalendarAsync(W.Molecule1, W.Alhut);
+
+        ShiftTypeIdsOf(withOwn.CalendarData.Rows).Should().BeEquivalentTo(ShiftTypeIdsOf(withoutOwn.CalendarData.Rows),
+            "an own category groups the rows, it never adds or removes one");
+        var ownId = (await svc.GetOwnCategoriesForTabAsync(tab.Id)).Single().Id;
+        var groups = withOwn.CalendarData.Groups;
+        groups.Should().NotBeNull();
+        groups!.Select(g => g.Id).Should().Equal($"tabgroup-{ownId}", "category-other");
+        withOwn.CalendarData.Rows.Single(r => r.Id == $"shift-{W.AlhutEvening}").GroupId.Should().Be($"tabgroup-{ownId}");
+        withOwn.CalendarData.Rows.Where(r => r.Id != $"shift-{W.AlhutEvening}").Should().OnlyContain(r => r.GroupId == "category-other");
+        groups.Single(g => g.Id == $"tabgroup-{ownId}").Name.Should().Be("Evenings");
+        withoutOwn.CalendarData.Groups.Should().BeNull("no own category and no shared category in use: the flat layout, as before");
+
+        // The note validator reads the same tab map: it accepts exactly the same shift rows with and without the grouping.
+        using var validatorDb = _world.ContextFor(W.Desk7);
+        var validator = W.Validator(validatorDb);
+        var accepted = new List<int>();
+        foreach (var shiftTypeId in _world.Db.ShiftTypes.Select(st => st.Id).ToList())
+            if ((await validator.ValidateAsync(new CellAnchor(CalendarRef.Shifts(W.Molecule1, W.Alhut, tab.Id), AnnotationAnchorKind.ShiftSlot, W.D, shiftTypeId))).Ok)
+                accepted.Add(shiftTypeId);
+        accepted.Should().BeEquivalentTo(ShiftTypeIdsOf(withOwn.CalendarData.Rows));
+    }
+
     private async Task<List<int?>> ActiveTabLevelsAsync(int moleculeId, int? jobTypeId)
     {
         var levels = new List<int?> { null };

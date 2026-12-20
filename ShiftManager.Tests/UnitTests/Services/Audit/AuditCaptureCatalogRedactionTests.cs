@@ -285,7 +285,7 @@ public sealed class AuditCaptureCatalogRedactionTests
     }
 
     [Fact]
-    public void TheInventoryFile_ListsEveryEfPropertyOfTheFortyFiveTypes_AndAgreesWithTheRules()
+    public void TheInventoryFile_ListsEveryEfPropertyOfTheCatalogTypes_AndAgreesWithTheRules()
     {
         using var ctx = ModelOnlyContext();
         var path = AuditInventoryCheck.RepositoryFilePath();

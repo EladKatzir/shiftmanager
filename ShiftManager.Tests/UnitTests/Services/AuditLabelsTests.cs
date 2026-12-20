@@ -148,7 +148,7 @@ public sealed class AuditLabelsTests
     public void EveryTypeOfTheCaptureCatalog_HasAnEnglishAndAHebrewLabel()
     {
         // The audit pages show AuditEntity_{EntityType}: a catalog type without a label would show its class name to an owner reading Hebrew.
-        AuditCaptureCatalog.Rules.Should().HaveCount(45);
+        AuditCaptureCatalog.Rules.Should().HaveCount(47);
         foreach (var rule in AuditCaptureCatalog.Rules)
         {
             var key = "AuditEntity_" + rule.CatalogName;

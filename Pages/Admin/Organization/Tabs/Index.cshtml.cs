@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -54,10 +55,14 @@ public class IndexModel : LocalizedPageModel
     public record MoleculeOption(int Id, string Name);
     public record JobTypeOption(int Id, string Name);
     public record CompanyOption(int Id, string Name);
-    public record ShiftTypeOption(int Id, string Name, bool AlwaysOn = false);
+    /// <summary>CategoryId is set only when the row's category is one of the molecule's active categories (the picker groups by it).</summary>
+    public record ShiftTypeOption(int Id, string Name, bool AlwaysOn = false, int? CategoryId = null);
+    public record CategoryOption(int Id, string Name, string? Color);
+    /// <summary>CategoryIds = the categories the tab ticks; ShowsNoShiftTypes = the tab ticks something yet shows only the rows that are on every tab.</summary>
     public record TabVM(int Id, string NameEn, string NameHe, string? Color, bool PrioritizeCompanyUsers,
         HashSet<int> CompanyIds, HashSet<int> ShiftTypeIds, int ShiftTypeCount, int CompanyCount, int RememberedByCount,
-        bool IsActive = true);
+        bool IsActive = true, HashSet<int>? CategoryIds = null, bool ShowsNoShiftTypes = false,
+        IReadOnlyList<TabOwnCategory>? OwnCategories = null);
 
     // Selection
     [BindProperty(SupportsGet = true)] public int? MoleculeId { get; set; }
@@ -70,6 +75,11 @@ public class IndexModel : LocalizedPageModel
     public List<ShiftTypeOption> ScopeShiftTypes { get; set; } = new();
     public List<TabVM> Tabs { get; set; } = new();
     public List<string> UncoveredShiftTypeNames { get; set; } = new();
+    /// <summary>The molecule's categories offered in the shift-type picker: one with a shift type on THIS calendar, or one a tab of this calendar already ticks
+    /// (so a ticked one can always be unticked). Empty = the picker is the flat list, exactly as before categories.</summary>
+    public List<CategoryOption> PickerCategories { get; set; } = new();
+    /// <summary>Current-language names of the visible tabs that tick something yet show only the rows that are on every tab (warned about above the table).</summary>
+    public List<string> EmptyTabNames { get; set; } = new();
 
     // Create/edit form
     [BindProperty] public int EditTabId { get; set; }          // 0 = create
@@ -79,6 +89,12 @@ public class IndexModel : LocalizedPageModel
     [BindProperty] public bool PrioritizeCompanyUsers { get; set; } = true;
     [BindProperty] public List<int> SelectedCompanyIds { get; set; } = new();
     [BindProperty] public List<int> SelectedShiftTypeIds { get; set; } = new();
+    [BindProperty] public List<int> SelectedCategoryIds { get; set; } = new();
+    /// <summary>The tab's OWN categories as the form's script writes them: <c>[{"id":0,"name":"..","color":"#RRGGBB","shiftTypeIds":[1,2]}]</c>.
+    /// null (field absent) = leave the tab's own categories as they are; "[]" = remove them all. See <see cref="TryParseOwnCategories"/>.</summary>
+    [BindProperty] public string? OwnCategoriesJson { get; set; }
+    /// <summary>Whether the viewer may also create a SHARED category from this page (ManageShiftCategories on the molecule).</summary>
+    public bool CanCreateSharedCategory { get; set; }
 
     public async Task OnGetAsync() => await LoadDataAsync();
 
@@ -148,10 +164,18 @@ public class IndexModel : LocalizedPageModel
         // C1 gap 9: two rows with the same name look identical in the checklist and the chips, so a desk's own type carries
         // its desk and an area-wide type of ANOTHER molecule carries the word Area; a molecule's own type keeps its plain name.
         var deskNames = moleculeCompanies.ToDictionary(c => c.Id, c => c.LocalizedName);
+        // The molecule's active categories (the one shared list, defined on Blueprints). ShiftCategory has no query filter; isolation is MoleculeId.
+        var moleculeCategories = await _db.ShiftCategories
+            .Where(c => c.MoleculeId == MoleculeId.Value && c.IsActive)
+            .OrderBy(c => c.SortOrder).ThenBy(c => c.DisplayName)
+            .ToListAsync();
+        var moleculeCategoryIds = moleculeCategories.Select(c => c.Id).ToHashSet();
+        CanCreateSharedCategory = await _grantService.HasGrantWithScopeAsync(userId, "ManageShiftCategories", moleculeId: MoleculeId.Value);
         ScopeShiftTypes = scopeShiftTypes
             .Select(st => new ShiftTypeOption(st.Id, DisambiguatedName(st, scopeTypeNames[st.Id], deskNames, MoleculeId.Value),
                 // C1 gap 3: shown on every tab whatever the tab ticks, so the editor renders the row disabled.
-                ShiftCalendarQueries.IsOnEveryTab(JobTypeId, st.JobTypeId, st.Key)))
+                ShiftCalendarQueries.IsOnEveryTab(JobTypeId, st.JobTypeId, st.Key),
+                st.CategoryId is int categoryId && moleculeCategoryIds.Contains(categoryId) ? categoryId : null))
             .ToList();
 
         // Tabs for (molecule, jobtype) with their membership + usage + remembered-by counts.
@@ -162,16 +186,42 @@ public class IndexModel : LocalizedPageModel
         {
             var companyIds = await _tabService.GetCompanyIdsForTabAsync(t.Id);
             var shiftTypeIds = await _tabService.GetShiftTypeIdsForTabAsync(t.Id);
+            var categoryIds = await _tabService.GetCategoryIdsForTabAsync(t.Id);
+            var ownCategories = await _tabService.GetOwnCategoriesForTabAsync(t.Id) ?? new List<TabOwnCategory>();
             // The day-note count is only needed by the delete-impact preview, not by the row listing.
             var (stCount, coCount, _) = await _tabService.GetUsageAsync(t.Id);
             var remembered = await _db.UserShiftTabPreferences.CountAsync(p => p.TabId == t.Id);
+            // What the tab really shows, by the ONE rule (ShiftCalendarQueries.TabShowsShiftType, the same the calendar and the note validator use).
+            // "Restricted" = it ticks something; a tab that ticks nothing shows everything.
+            var restricted = shiftTypeIds.Count > 0 || categoryIds.Count > 0;
+            var shown = ScopeShiftTypes
+                .Where(o => ShiftCalendarQueries.TabShowsShiftType(o.AlwaysOn, shiftTypeIds, categoryIds, o.Id, o.CategoryId))
+                .ToList();
+            var showsNoShiftTypes = restricted && !shown.Any(o => !o.AlwaysOn);
             tabVms.Add(new TabVM(t.Id, t.NameEn, t.NameHe, t.Color, t.PrioritizeCompanyUsers,
-                companyIds, shiftTypeIds, stCount, coCount, remembered, t.IsActive));
+                companyIds, shiftTypeIds, stCount, coCount, remembered, t.IsActive, categoryIds, showsNoShiftTypes, ownCategories));
             // C1 gap 4: a hidden tab is not on the strip, so what it ticks is shown on All only - it does not cover.
             if (t.IsActive)
-                coverageSets.Add(shiftTypeIds);
+            {
+                // ComputeUncovered reads an EMPTY set as "this tab shows all", so an unrestricted tab stays empty, and a restricted tab that
+                // shows no regular row gets a sentinel (-1 is never a real id) so it is not mistaken for "all".
+                coverageSets.Add(!restricted ? new HashSet<int>()
+                    : shown.Count == 0 ? new HashSet<int> { -1 }
+                    : shown.Select(o => o.Id).ToHashSet());
+                if (showsNoShiftTypes)
+                    EmptyTabNames.Add(CultureInfo.CurrentUICulture.Name.StartsWith("he", StringComparison.OrdinalIgnoreCase) ? t.NameHe : t.NameEn);
+            }
         }
         Tabs = tabVms;
+
+        // The picker lists a category only if it has a regular shift type on THIS calendar (categories are molecule-wide, tabs are job-type scoped:
+        // another job type's categories would be noise) or if a tab of this calendar, hidden ones included, already ticks it (so it can be unticked).
+        var categoriesWithRows = ScopeShiftTypes.Where(o => !o.AlwaysOn && o.CategoryId.HasValue).Select(o => o.CategoryId!.Value).ToHashSet();
+        var tickedOnATab = tabVms.SelectMany(t => t.CategoryIds ?? new HashSet<int>()).ToHashSet();
+        PickerCategories = moleculeCategories
+            .Where(c => categoriesWithRows.Contains(c.Id) || tickedOnATab.Contains(c.Id))
+            .Select(c => new CategoryOption(c.Id, c.DisplayName, c.Color))
+            .ToList();
 
         // Advisory coverage warning: shift types in no tab (empty tab = all → nothing uncovered). C1 gap 2: the rows that are on
         // EVERY tab anyway (HOME, OFFLINE, shared rows) are never "in no tab". With no visible tab there is no strip to cover.
@@ -194,9 +244,11 @@ public class IndexModel : LocalizedPageModel
         return name;
     }
 
-    /// <summary>C1 gap 3: the ids of the rows of the calendar (molecule, job type) that are on every tab whatever a tab ticks.
-    /// The save recomputes this server-side, so an always-on id in a POST is never trusted.</summary>
-    private async Task<HashSet<int>> GetAlwaysOnShiftTypeIdsAsync(int moleculeId, int? jobTypeId)
+    /// <summary>C1 gap 3: the ids of the rows of the calendar (molecule, job type) that are on every tab whatever a tab ticks
+    /// (<c>AlwaysOn</c>), plus the ids of the rows whose category is among <paramref name="tickedCategoryIds"/> (<c>Covered</c>: the tab shows
+    /// them through the category, so they are never stored as explicit picks). The save recomputes both server-side, so neither is trusted from a POST.</summary>
+    private async Task<(HashSet<int> AlwaysOn, HashSet<int> Covered)> GetAlwaysOnAndCoveredShiftTypeIdsAsync(
+        int moleculeId, int? jobTypeId, IReadOnlyCollection<int> tickedCategoryIds)
     {
         // SECURITY-AUDITED: SAFE - Molecule and ShiftType have no tenant filter; the caller has authorised this molecule.
         var areaId = await _db.Molecules.IgnoreQueryFilters()
@@ -204,9 +256,11 @@ public class IndexModel : LocalizedPageModel
         // SECURITY-AUDITED: SAFE - same molecule, read only; the projection carries the mapped Key column because IsHome is [NotMapped].
         var rows = await ShiftCalendarQueries.ShiftTypesForCalendar(
                 _db.ShiftTypes.IgnoreQueryFilters(), moleculeId, areaId, jobTypeId)
-            .Select(st => new { st.Id, st.JobTypeId, st.Key })
+            .Select(st => new { st.Id, st.JobTypeId, st.Key, st.CategoryId })
             .ToListAsync();
-        return rows.Where(r => ShiftCalendarQueries.IsOnEveryTab(jobTypeId, r.JobTypeId, r.Key)).Select(r => r.Id).ToHashSet();
+        var alwaysOn = rows.Where(r => ShiftCalendarQueries.IsOnEveryTab(jobTypeId, r.JobTypeId, r.Key)).Select(r => r.Id).ToHashSet();
+        var covered = rows.Where(r => r.CategoryId is int c && tickedCategoryIds.Contains(c)).Select(r => r.Id).ToHashSet();
+        return (alwaysOn, covered);
     }
 
     /// <summary>C1 gap 3: which shift-type ids an editor save stores. R = the ticked rows that are not always-on, SR = the stored
@@ -222,6 +276,42 @@ public class IndexModel : LocalizedPageModel
         if (stored.Any(id => !alwaysOn.Contains(id)))
             return new List<int>();
         return storedAlwaysOn;
+    }
+
+    private static readonly JsonSerializerOptions OwnCategoriesJsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private const int MaxOwnCategoriesJsonLength = 64 * 1024;
+
+    private sealed class OwnCategoryPost
+    {
+        public int Id { get; set; }
+        public string? Name { get; set; }
+        public string? Color { get; set; }
+        public List<int>? ShiftTypeIds { get; set; }
+    }
+
+    /// <summary>Reads the posted own categories. <c>json</c> null = the field was not posted: <paramref name="parsed"/> stays null and the tab's own
+    /// categories are left alone. Returns false (refuse the save) for malformed or oversized JSON, an empty/overlong/duplicate name, or more than
+    /// <see cref="ShiftTabGroup.MaxPerTab"/> categories. Ids and shift-type ids are NOT trusted here: the service re-checks them against the tab.</summary>
+    internal static bool TryParseOwnCategories(string? json, out List<TabOwnCategoryInput>? parsed)
+    {
+        parsed = null;
+        if (json is null) return true;
+        if (json.Length > MaxOwnCategoriesJsonLength) return false;
+        List<OwnCategoryPost>? posts;
+        try { posts = JsonSerializer.Deserialize<List<OwnCategoryPost>>(json, OwnCategoriesJsonOptions); }
+        catch (JsonException) { return false; }
+        if (posts is null || posts.Count > ShiftTabGroup.MaxPerTab) return false;
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<TabOwnCategoryInput>(posts.Count);
+        foreach (var p in posts)
+        {
+            if (p is null) return false;   // "[null]" deserializes to a null element
+            var name = (p.Name ?? string.Empty).Trim();
+            if (name.Length == 0 || name.Length > ShiftTabGroup.MaxNameLength || !names.Add(name)) return false;
+            result.Add(new TabOwnCategoryInput(p.Id, name, p.Color, (p.ShiftTypeIds ?? new List<int>()).Distinct().ToList()));
+        }
+        parsed = result;
+        return true;
     }
 
     /// <summary>Shift-type ids covered by NO tab. An empty tab means "all" → coverage complete.</summary>
@@ -244,6 +334,7 @@ public class IndexModel : LocalizedPageModel
         if (!await IsUserAuthorizedForMoleculeAsync(MoleculeId.Value)) { TempError("Tabs_Error_NotAuthorized"); return Redirect(); }
         if (!await IsJobTypeInScopeAsync(MoleculeId.Value, JobTypeId)) { TempError("Tabs_Error_InvalidSelection"); return Redirect(); }
         if (string.IsNullOrWhiteSpace(NameEn) || string.IsNullOrWhiteSpace(NameHe)) { TempError("Tabs_Error_NamesRequired"); return Redirect(); }
+        if (!TryParseOwnCategories(OwnCategoriesJson, out var createOwnCategories)) { TempError("Tabs_Error_CategoryName"); return Redirect(); }
 
         // Atomic: name+priority+companies+shift types are one logical create. A failure at any step (name clash,
         // out-of-scope company/shift type) must leave NO tab behind — the transaction rolls back the insert and
@@ -258,10 +349,16 @@ public class IndexModel : LocalizedPageModel
         if (!created.PrioritizeCompanyUsers.Equals(PrioritizeCompanyUsers))
             await _tabService.RenameAsync(created.Id, created.NameEn, created.NameHe, created.Color, PrioritizeCompanyUsers);
         // C1 gap 3: a new tab stores only the ticked regular rows (an always-on id in the POST is ignored).
-        var createAlwaysOn = await GetAlwaysOnShiftTypeIdsAsync(MoleculeId.Value, JobTypeId);
-        var createShiftTypeIds = ResolveShiftTypeIdsToSave(SelectedShiftTypeIds, Array.Empty<int>(), createAlwaysOn);
+        // A row whose category is ticked is shown through the category, so it is never ALSO stored as an explicit pick.
+        var (createAlwaysOn, createCovered) = await GetAlwaysOnAndCoveredShiftTypeIdsAsync(MoleculeId.Value, JobTypeId, SelectedCategoryIds);
+        // A shift type put in one of the tab's OWN categories is an explicit pick of the tab (that is how the tab shows it), so it is added here.
+        var createOwnMembers = (createOwnCategories ?? new List<TabOwnCategoryInput>()).SelectMany(c => c.ShiftTypeIds);
+        var createShiftTypeIds = ResolveShiftTypeIdsToSave(
+            SelectedShiftTypeIds.Where(id => !createCovered.Contains(id)).Concat(createOwnMembers), Array.Empty<int>(), createAlwaysOn);
         if (!await _tabService.SetCompaniesForTabAsync(created.Id, SelectedCompanyIds)
-            || !await _tabService.SetShiftTypesForTabAsync(created.Id, createShiftTypeIds))
+            || !await _tabService.SetShiftTypesForTabAsync(created.Id, createShiftTypeIds)
+            || !await _tabService.SetCategoriesForTabAsync(created.Id, SelectedCategoryIds)
+            || (createOwnCategories is not null && !await _tabService.SetOwnCategoriesAsync(created.Id, createOwnCategories)))
         {
             TempError("Tabs_Error_InvalidSelection");
             return Redirect(); // tx disposed uncommitted → rolls back the insert + any company writes
@@ -282,6 +379,7 @@ public class IndexModel : LocalizedPageModel
         var tab = await _tabService.GetTabAsync(EditTabId);
         if (tab == null || !await IsUserAuthorizedForMoleculeAsync(tab.MoleculeId)) { TempError("Tabs_Error_NotAuthorized"); return Redirect(); }
         if (string.IsNullOrWhiteSpace(NameEn) || string.IsNullOrWhiteSpace(NameHe)) { TempError("Tabs_Error_NamesRequired"); return Redirect(); }
+        if (!TryParseOwnCategories(OwnCategoriesJson, out var updateOwnCategories)) { TempError("Tabs_Error_CategoryName"); return Redirect(); }
 
         // Atomic: rename+priority+companies+shift types are one logical update. Without this, a late failure
         // (e.g. a shift type re-scoped out of (molecule,jobtype) between form load and submit) would persist the
@@ -293,11 +391,15 @@ public class IndexModel : LocalizedPageModel
         if (!renamed) { TempError("Tabs_Error_NameExists"); return Redirect(); }
 
         // C1 gap 3: the always-on rows were shown disabled, so they are recomputed here from what is stored (rules a-c).
-        var alwaysOn = await GetAlwaysOnShiftTypeIdsAsync(tab.MoleculeId, tab.JobTypeId);
+        var (alwaysOn, covered) = await GetAlwaysOnAndCoveredShiftTypeIdsAsync(tab.MoleculeId, tab.JobTypeId, SelectedCategoryIds);
         var storedShiftTypeIds = await _tabService.GetShiftTypeIdsForTabAsync(tab.Id);
-        var shiftTypeIdsToSave = ResolveShiftTypeIdsToSave(SelectedShiftTypeIds, storedShiftTypeIds, alwaysOn);
+        var updateOwnMembers = (updateOwnCategories ?? new List<TabOwnCategoryInput>()).SelectMany(c => c.ShiftTypeIds);
+        var shiftTypeIdsToSave = ResolveShiftTypeIdsToSave(
+            SelectedShiftTypeIds.Where(id => !covered.Contains(id)).Concat(updateOwnMembers), storedShiftTypeIds, alwaysOn);
         if (!await _tabService.SetCompaniesForTabAsync(tab.Id, SelectedCompanyIds)
-            || !await _tabService.SetShiftTypesForTabAsync(tab.Id, shiftTypeIdsToSave))
+            || !await _tabService.SetShiftTypesForTabAsync(tab.Id, shiftTypeIdsToSave)
+            || !await _tabService.SetCategoriesForTabAsync(tab.Id, SelectedCategoryIds)
+            || (updateOwnCategories is not null && !await _tabService.SetOwnCategoriesAsync(tab.Id, updateOwnCategories)))
         { TempError("Tabs_Error_InvalidSelection"); return Redirect(); } // tx disposed uncommitted → full rollback
 
         await tx.CommitAsync();
@@ -306,6 +408,39 @@ public class IndexModel : LocalizedPageModel
         await _auditLogService.LogAsync("ShiftTabUpdated", "ShiftTab", tab.Id, $"Updated tab '{NameEn.Trim()}'.");
         TempData["SuccessMessage"] = string.Format(CultureInfo.CurrentCulture, _localizer["Tabs_Success_Updated"], NameEn.Trim());
         return Redirect();
+    }
+
+    /// <summary>
+    /// AJAX: creates a SHARED category (the molecule's one list, also on Shift Blueprints) from this page, so the choice "only this tab / shared"
+    /// can be made where the category is wanted. It needs ManageShiftCategories on the molecule IN ADDITION to the page's ManageCalendarTabs, and starts
+    /// empty: assigning shift types to a shared category changes who may be assigned, which stays a Blueprints job. Re-verifies the molecule (IDOR).
+    /// </summary>
+    public async Task<IActionResult> OnPostCreateSharedCategoryAsync(string? name, string? color)
+    {
+        if (!TryGetUserId(out var userId) || !MoleculeId.HasValue || !await IsUserAuthorizedForMoleculeAsync(MoleculeId.Value))
+            return new JsonResult(new { ok = false, message = _localizer["Tabs_Error_NotAuthorized"].Value }) { StatusCode = 403 };
+        if (!await _grantService.HasGrantWithScopeAsync(userId, "ManageShiftCategories", moleculeId: MoleculeId.Value))
+            return new JsonResult(new { ok = false, message = _localizer["Tabs_ScopeSharedNoGrant"].Value }) { StatusCode = 403 };
+
+        var trimmed = (name ?? string.Empty).Trim();
+        if (trimmed.Length == 0 || trimmed.Length > ShiftTabGroup.MaxNameLength)
+            return new JsonResult(new { ok = false, message = _localizer["Tabs_Error_CategoryName"].Value }) { StatusCode = 400 };
+
+        // The same service Blueprints uses: (molecule, name) uniqueness, next sort order, strict colour.
+        var created = await new ShiftCategoryService(_db).CreateAsync(MoleculeId.Value, trimmed, trimmed, color);
+        if (created == null)
+            return new JsonResult(new { ok = false, message = _localizer["Tabs_Error_CategoryName"].Value }) { StatusCode = 409 };
+
+        await _auditLogService.LogAsync("ShiftCategoryCreated", "ShiftCategory", created.Id,
+            $"Created shift category '{created.Name}' in molecule {MoleculeId.Value} from the calendar tabs page.");
+        return new JsonResult(new
+        {
+            ok = true,
+            id = created.Id,
+            name = created.DisplayName,
+            color = ColorUtilities.SanitizeHexColor(created.Color),
+            message = string.Format(CultureInfo.CurrentCulture, _localizer["Tabs_SharedCategoryCreated"].Value, created.DisplayName)
+        });
     }
 
     public async Task<IActionResult> OnPostDeleteAsync(int tabId)

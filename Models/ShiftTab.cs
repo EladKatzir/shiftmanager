@@ -37,4 +37,6 @@ public class ShiftTab
     public JobType? JobType { get; set; }
     public List<ShiftTabShiftType> ShiftTypes { get; set; } = new();   // shift types on this tab
     public List<ShiftTabCompany> Companies { get; set; } = new();      // companies on this tab
+    public List<ShiftTabCategory> Categories { get; set; } = new();    // shift categories this tab shows (view only, never eligibility)
+    public List<ShiftTabGroup> OwnCategories { get; set; } = new();    // categories only this tab has (view only: they group its picked shift types)
 }

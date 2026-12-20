@@ -69,6 +69,8 @@ public sealed class AuditCaptureCatalogGoldenTests
         G(typeof(ShiftTab), Desk.Tenant, null, C("IsActive", false, true), C("SortOrder", 1, 0)),
         X(typeof(ShiftTabCompany), "ShiftTabCompany", Desk.Own, null, Mode.Added),
         X(typeof(ShiftTabShiftType), "ShiftTabShiftType", Desk.Tenant, null, Mode.Added),
+        X(typeof(ShiftTabCategory), "ShiftTabCategory", Desk.Tenant, null, Mode.Added),
+        G(typeof(ShiftTabGroup), Desk.Tenant, null, C("SortOrder", 1, 0)),
         G(typeof(FeatureFlag), Desk.Own, "UserId", C("IsEnabled", false, true)),
         G(typeof(CompanySettings), Desk.Own, null, C("WeeklyCapOverride", 40)),
         G(typeof(MoleculeSettings), Desk.Tenant, null, C("WeeklyCapOverride", 40)),
@@ -94,10 +96,10 @@ public sealed class AuditCaptureCatalogGoldenTests
     public static IEnumerable<object[]> TypeNames => Table.Select(g => new object[] { g.Type.Name });
 
     [Fact]
-    public void TheTableCoversExactlyTheFortyFiveCatalogTypes()
+    public void TheTableCoversExactlyTheCatalogTypes()
     {
         Table.Select(g => g.Type).Should().BeEquivalentTo(AuditCaptureCatalog.Rules.Select(r => r.ClrType));
-        AuditCaptureCatalog.Rules.Should().HaveCount(45);
+        AuditCaptureCatalog.Rules.Should().HaveCount(47);
         AuditCaptureCatalog.Rules.Select(r => r.CatalogName).Should().OnlyHaveUniqueItems();
     }
 
@@ -117,7 +119,7 @@ public sealed class AuditCaptureCatalogGoldenTests
         row.UserId.Should().Be(UserId);
         row.UserEmail.Should().Be("actor@test");
         row.CompanyId.Should().Be(golden.Desk switch { Desk.Own => AuditCaptureKit.Desk, Desk.EntityKey => EntityId, _ => Tenant });
-        var composite = golden.Type == typeof(ShiftTabCompany) || golden.Type == typeof(ShiftTabShiftType);
+        var composite = golden.Type == typeof(ShiftTabCompany) || golden.Type == typeof(ShiftTabShiftType) || golden.Type == typeof(ShiftTabCategory);
         row.EntityId.Should().Be(composite ? null : EntityId);
         row.SubjectUserId.Should().Be(golden.Subject switch { null => (int?)null, "Id" => EntityId, _ => UserId });
         var model = Model(row);
@@ -260,7 +262,7 @@ public sealed class AuditCaptureCatalogGoldenTests
         var row = Rows(ctx).Single();
 
         row.EntityId.Should().BeNull();
-        row.Details.Should().Be("{\"v\":1,\"op\":\"Added\",\"after\":{\"ShiftTabId\":5,\"ShiftTypeId\":9}}");
+        row.Details.Should().Be("{\"v\":1,\"op\":\"Added\",\"after\":{\"ShiftTabId\":5,\"ShiftTypeId\":9,\"TabGroupId\":null}}");
         row.Description.Should().Be("ShiftTabShiftType added");
     }
 
@@ -441,6 +443,7 @@ public sealed class AuditCaptureCatalogGoldenTests
 
         if (type == typeof(ShiftTabCompany)) { Set("ShiftTabId", 5); Set("CompanyId", AuditCaptureKit.Desk); }
         else if (type == typeof(ShiftTabShiftType)) { Set("ShiftTabId", 5); Set("ShiftTypeId", 9); }
+        else if (type == typeof(ShiftTabCategory)) { Set("ShiftTabId", 5); Set("ShiftCategoryId", 7); }
         else Set("Id", EntityId);
 
         switch (golden.Desk)

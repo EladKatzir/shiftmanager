@@ -107,6 +107,8 @@ public static class AuditCaptureCatalog
         R(typeof(ShiftTab), AuditDeskSource.Tenant, null, new[] { "NameEn", "NameHe" }),
         R(typeof(ShiftTabCompany), AuditDeskSource.OwnCompanyId, null, None, composite: true),
         R(typeof(ShiftTabShiftType), AuditDeskSource.Tenant, null, None, composite: true),
+        R(typeof(ShiftTabCategory), AuditDeskSource.Tenant, null, None, composite: true),
+        R(typeof(ShiftTabGroup), AuditDeskSource.Tenant, null, new[] { "Name" }),
         R(typeof(FeatureFlag), AuditDeskSource.OptionalCompanyId, "UserId", new[] { "Name" }),
         R(typeof(CompanySettings), AuditDeskSource.OwnCompanyId, null, None),
         R(typeof(MoleculeSettings), AuditDeskSource.Tenant, null, None),

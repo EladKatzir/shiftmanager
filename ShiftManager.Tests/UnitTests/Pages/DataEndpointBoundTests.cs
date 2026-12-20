@@ -193,6 +193,38 @@ public sealed class DataEndpointBoundTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetShiftsData_ATabThatTicksOnlyACategory_NarrowsToThatCategorysShiftTypes()
+    {
+        // A tab that ticks only a category has NO explicit shift types; the endpoint used to read that as "no restriction" and answer with
+        // everything. It must answer what the page draws for the tab: the category's shift types (plus the rows on every tab).
+        var db = _world.Db;
+        db.ShiftCategories.AddRange(
+            new ShiftCategory { Id = 9001, MoleculeId = W.Molecule1, Name = "Mornings", DisplayName = "Mornings" },
+            new ShiftCategory { Id = 9002, MoleculeId = W.Molecule1, Name = "Evenings", DisplayName = "Evenings" });
+        await db.SaveChangesAsync();
+        (await db.ShiftTypes.FindAsync(W.AlhutMorning))!.CategoryId = 9001;
+        (await db.ShiftTypes.FindAsync(W.AlhutEvening))!.CategoryId = 9002;
+        var eveningTab = new ShiftTab { MoleculeId = W.Molecule1, JobTypeId = W.Alhut, NameEn = "Ev", NameHe = "ערב", SortOrder = 90 };
+        var morningTab = new ShiftTab { MoleculeId = W.Molecule1, JobTypeId = W.Alhut, NameEn = "Mo", NameHe = "בוקר", SortOrder = 91 };
+        db.ShiftTabs.AddRange(eveningTab, morningTab);
+        await db.SaveChangesAsync();
+        db.ShiftTabCategories.AddRange(
+            new ShiftTabCategory { ShiftTabId = eveningTab.Id, ShiftCategoryId = 9002 },
+            new ShiftTabCategory { ShiftTabId = morningTab.Id, ShiftCategoryId = 9001 });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        using var caller = _world.As(W.Employee);
+        var evening = BodyOf(await ShiftsModel(caller).OnGetAsync(W.Molecule1, W.Alhut, Start, End, eveningTab.Id));
+        var morning = BodyOf(await ShiftsModel(caller).OnGetAsync(W.Molecule1, W.Alhut, Start, End, morningTab.Id));
+        var all = BodyOf(await ShiftsModel(caller).OnGetAsync(W.Molecule1, W.Alhut, Start, End, null));
+
+        all.Should().Contain($"\"shiftTypeId\":{W.AlhutMorning},", "the control: the day has a morning shift");
+        morning.Should().Contain($"\"shiftTypeId\":{W.AlhutMorning},", "the morning tab ticks the category that holds it");
+        evening.Should().NotContain($"\"shiftTypeId\":{W.AlhutMorning},", "the evening tab ticks another category: the morning shift is not on it");
+    }
+
+    [Fact]
     public async Task GetShiftsData_ASwitchedOwner_AnswersTheSelectedProject2Desk_AndNoLongerProject1()
     {
         using var caller = _world.As(W.Owner, switchedDesk: W.Desk4);

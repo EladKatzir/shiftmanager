@@ -275,6 +275,124 @@ public class ShiftTabService : IShiftTabService
         return true;
     }
 
+    // SECURITY-AUDITED: SAFE - the category ids are checked against the tab's own molecule (ShiftCategory has no tenant filter; isolation is MoleculeId).
+    public async Task<bool> SetCategoriesForTabAsync(int tabId, IReadOnlyCollection<int> categoryIds)
+    {
+        var tab = await _db.ShiftTabs.FirstOrDefaultAsync(t => t.Id == tabId);
+        if (tab == null)
+            return false;
+
+        var ids = categoryIds.Distinct().ToList();
+        if (ids.Count > 0)
+        {
+            var validCount = await _db.ShiftCategories
+                .CountAsync(c => ids.Contains(c.Id) && c.MoleculeId == tab.MoleculeId && c.IsActive);
+            if (validCount != ids.Count)
+                return false;
+        }
+
+        var existing = await _db.ShiftTabCategories.Where(x => x.ShiftTabId == tabId).ToListAsync();
+        _db.ShiftTabCategories.RemoveRange(existing.Where(e => !ids.Contains(e.ShiftCategoryId)));
+        var have = existing.Select(e => e.ShiftCategoryId).ToHashSet();
+        foreach (var cid in ids.Where(cid => !have.Contains(cid)))
+            _db.ShiftTabCategories.Add(new ShiftTabCategory { ShiftTabId = tabId, ShiftCategoryId = cid });
+
+        await _db.SaveChangesAsync();
+        await AnnounceAsync(tab.MoleculeId, tab.JobTypeId, tabId, ShiftChange.Updated);
+        return true;
+    }
+
+    public async Task<HashSet<int>> GetCategoryIdsForTabAsync(int tabId)
+        => (await _db.ShiftTabCategories.Where(x => x.ShiftTabId == tabId)
+            .Select(x => x.ShiftCategoryId).ToListAsync()).ToHashSet();
+
+    public async Task<List<TabOwnCategory>> GetOwnCategoriesForTabAsync(int tabId)
+    {
+        var groups = await _db.ShiftTabGroups.Where(g => g.ShiftTabId == tabId)
+            .OrderBy(g => g.SortOrder).ThenBy(g => g.Id).ToListAsync();
+        if (groups.Count == 0)
+            return new List<TabOwnCategory>();
+        var members = await _db.ShiftTabShiftTypes
+            .Where(x => x.ShiftTabId == tabId && x.TabGroupId != null)
+            .Select(x => new { x.TabGroupId, x.ShiftTypeId })
+            .ToListAsync();
+        return groups
+            .Select(g => new TabOwnCategory(g.Id, g.Name, g.Color, g.SortOrder,
+                members.Where(m => m.TabGroupId == g.Id).Select(m => m.ShiftTypeId).OrderBy(id => id).ToList()))
+            .ToList();
+    }
+
+    // SECURITY-AUDITED: SAFE - every group id is checked against THIS tab (ShiftTabGroup is tab-owned, no tenant filter) and every member against the
+    // tab's own explicit picks, which SetShiftTypesForTabAsync already validated against the tab's calendar.
+    public async Task<bool> SetOwnCategoriesAsync(int tabId, IReadOnlyList<TabOwnCategoryInput> categories)
+    {
+        var tab = await _db.ShiftTabs.FirstOrDefaultAsync(t => t.Id == tabId);
+        if (tab == null)
+            return false;
+        if (categories.Count > ShiftTabGroup.MaxPerTab)
+            return false;
+
+        var existingGroups = await _db.ShiftTabGroups.Where(g => g.ShiftTabId == tabId).ToListAsync();
+        var rows = await _db.ShiftTabShiftTypes.Where(x => x.ShiftTabId == tabId).ToListAsync();
+        var pickIds = rows.Select(r => r.ShiftTypeId).ToHashSet();
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenIds = new HashSet<int>();
+        var seenMembers = new HashSet<int>();
+        var cleaned = new List<(TabOwnCategoryInput Input, string Name, string? Color)>();
+        foreach (var c in categories)
+        {
+            var name = (c.Name ?? string.Empty).Trim();
+            if (name.Length == 0 || name.Length > ShiftTabGroup.MaxNameLength || !names.Add(name))
+                return false;
+            if (c.Id != 0 && (!seenIds.Add(c.Id) || existingGroups.All(g => g.Id != c.Id)))
+                return false;
+            foreach (var sid in c.ShiftTypeIds.Distinct())
+                if (!pickIds.Contains(sid) || !seenMembers.Add(sid))
+                    return false;   // not a pick of this tab, or already in another own category
+            cleaned.Add((c, name, ColorUtilities.SanitizeHexColor(c.Color)));
+        }
+
+        // Two saves in one transaction (the caller's, or a private one): the categories first, so a new one has its REAL id when the rows point at it
+        // (the audit trail records the id that was stored, never EF's temporary key), then the rows and the removals.
+        await using var ownTx = _db.Database.CurrentTransaction is null ? await _db.Database.BeginTransactionAsync() : null;
+
+        // Upsert in the posted order (SortOrder = position), delete what is no longer posted.
+        var groupOf = new Dictionary<int, ShiftTabGroup>();      // input index -> entity
+        for (var i = 0; i < cleaned.Count; i++)
+        {
+            var (input, name, color) = cleaned[i];
+            var group = input.Id == 0 ? null : existingGroups.First(g => g.Id == input.Id);
+            if (group == null)
+            {
+                group = new ShiftTabGroup { ShiftTabId = tabId };
+                _db.ShiftTabGroups.Add(group);
+            }
+            group.Name = name;
+            group.Color = color;
+            group.SortOrder = i;
+            groupOf[i] = group;
+        }
+        var keptIds = cleaned.Where(c => c.Input.Id != 0).Select(c => c.Input.Id).ToHashSet();
+        var removed = existingGroups.Where(g => !keptIds.Contains(g.Id)).ToList();
+        await _db.SaveChangesAsync();   // new categories get their ids
+
+        // Members point at their group; every other row of the tab is ungrouped. The rows are cleared here, before the removed categories go, so the
+        // result does not depend on the database enforcing SET NULL.
+        foreach (var row in rows)
+        {
+            var index = cleaned.FindIndex(c => c.Input.ShiftTypeIds.Contains(row.ShiftTypeId));
+            row.TabGroupId = index >= 0 ? groupOf[index].Id : null;
+        }
+        _db.ShiftTabGroups.RemoveRange(removed);
+
+        await _db.SaveChangesAsync();
+        if (ownTx is not null)
+            await ownTx.CommitAsync();
+        await AnnounceAsync(tab.MoleculeId, tab.JobTypeId, tabId, ShiftChange.Updated);
+        return true;
+    }
+
     public async Task<HashSet<int>> GetCompanyIdsForTabAsync(int tabId)
         => (await _db.ShiftTabCompanies.Where(tc => tc.ShiftTabId == tabId)
             .Select(tc => tc.CompanyId).ToListAsync()).ToHashSet();
@@ -297,13 +415,20 @@ public class ShiftTabService : IShiftTabService
         // S1: IsHome/IsOffline are [NotMapped] — project the mapped Key column and evaluate the presence-
         // status predicate in memory (an IsHome/IsOffline IQueryable projection would fail to translate).
         var allTypes = await universe
-            .Select(st => new { st.Id, st.JobTypeId, st.Key })
+            .Select(st => new { st.Id, st.JobTypeId, st.Key, st.CategoryId })
             .ToListAsync();
 
         var tabs = await GetTabsForMoleculeAsync(moleculeId, jobTypeId);
-        var explicitByTab = new Dictionary<int, HashSet<int>>();
-        foreach (var t in tabs)
-            explicitByTab[t.Id] = await GetShiftTypeIdsForTabAsync(t.Id);
+        // One query each for the explicit picks and the ticked categories of every tab of the calendar.
+        var tabIds = tabs.Select(t => t.Id).ToList();
+        var explicitRows = await _db.ShiftTabShiftTypes.Where(x => tabIds.Contains(x.ShiftTabId))
+            .Select(x => new { x.ShiftTabId, x.ShiftTypeId }).ToListAsync();
+        var categoryRows = await _db.ShiftTabCategories.Where(x => tabIds.Contains(x.ShiftTabId))
+            .Select(x => new { x.ShiftTabId, x.ShiftCategoryId }).ToListAsync();
+        var explicitByTab = tabs.ToDictionary(t => t.Id,
+            t => explicitRows.Where(r => r.ShiftTabId == t.Id).Select(r => r.ShiftTypeId).ToHashSet());
+        var categoriesByTab = tabs.ToDictionary(t => t.Id,
+            t => categoryRows.Where(r => r.ShiftTabId == t.Id).Select(r => r.ShiftCategoryId).ToHashSet());
 
         var map = new Dictionary<int, HashSet<int>>();
         foreach (var st in allTypes)
@@ -315,8 +440,7 @@ public class ShiftTabService : IShiftTabService
             var alwaysEverywhere = ShiftCalendarQueries.IsOnEveryTab(jobTypeId, st.JobTypeId, st.Key);
             foreach (var t in tabs)
             {
-                var chosen = explicitByTab[t.Id];
-                if (alwaysEverywhere || chosen.Count == 0 || chosen.Contains(st.Id))
+                if (ShiftCalendarQueries.TabShowsShiftType(alwaysEverywhere, explicitByTab[t.Id], categoriesByTab[t.Id], st.Id, st.CategoryId))
                     set.Add(t.Id);
             }
             map[st.Id] = set;
