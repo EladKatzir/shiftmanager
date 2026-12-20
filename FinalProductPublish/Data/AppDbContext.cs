@@ -168,6 +168,8 @@ public class AppDbContext : DbContext
     public DbSet<ShiftTab> ShiftTabs => Set<ShiftTab>();
     public DbSet<ShiftTabCompany> ShiftTabCompanies => Set<ShiftTabCompany>();
     public DbSet<ShiftTabShiftType> ShiftTabShiftTypes => Set<ShiftTabShiftType>();
+    public DbSet<ShiftTabGroup> ShiftTabGroups => Set<ShiftTabGroup>();
+    public DbSet<ShiftTabCategory> ShiftTabCategories => Set<ShiftTabCategory>();
     public DbSet<UserShiftTabPreference> UserShiftTabPreferences => Set<UserShiftTabPreference>();
 
     // Draft Mode (per-assigner sandbox over a scope+week of a calendar surface — shifts/chores/on-call)
@@ -181,6 +183,7 @@ public class AppDbContext : DbContext
     public DbSet<Grant> Grants => Set<Grant>();
     public DbSet<RoleTemplate> RoleTemplates => Set<RoleTemplate>();
     public DbSet<RoleTemplateGrant> RoleTemplateGrants => Set<RoleTemplateGrant>();
+    public DbSet<RoleTemplateGrantExclusion> RoleTemplateGrantExclusions => Set<RoleTemplateGrantExclusion>();
     public DbSet<UserRoleAssignment> UserRoleAssignments => Set<UserRoleAssignment>();
     public DbSet<RoleTemplateJobTypeLabel> RoleTemplateJobTypeLabels => Set<RoleTemplateJobTypeLabel>();
 
@@ -1771,6 +1774,42 @@ public class AppDbContext : DbContext
             .HasForeignKey(x => x.ShiftTypeId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        // ShiftTabGroup: a category owned by ONE tab (view only). Cascade with the tab; deleting it only clears the TabGroupId of the tab's rows.
+        modelBuilder.Entity<ShiftTabGroup>()
+            .Property(g => g.Name).HasMaxLength(ShiftTabGroup.MaxNameLength);
+        modelBuilder.Entity<ShiftTabGroup>()
+            .Property(g => g.Color).HasMaxLength(7);
+        modelBuilder.Entity<ShiftTabGroup>()
+            .HasOne(g => g.ShiftTab)
+            .WithMany(t => t.OwnCategories)
+            .HasForeignKey(g => g.ShiftTabId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<ShiftTabGroup>()
+            .HasIndex(g => g.ShiftTabId);
+        modelBuilder.Entity<ShiftTabShiftType>()
+            .HasOne(x => x.TabGroup)
+            .WithMany()
+            .HasForeignKey(x => x.TabGroupId)
+            .OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<ShiftTabShiftType>()
+            .HasIndex(x => x.TabGroupId);
+
+        // ShiftTabCategory: the shift categories a tab shows (view only; eligibility still reads ShiftType.CategoryId). Composite PK; both FKs cascade.
+        modelBuilder.Entity<ShiftTabCategory>()
+            .HasKey(x => new { x.ShiftTabId, x.ShiftCategoryId });
+        modelBuilder.Entity<ShiftTabCategory>()
+            .HasOne(x => x.ShiftTab)
+            .WithMany(t => t.Categories)
+            .HasForeignKey(x => x.ShiftTabId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<ShiftTabCategory>()
+            .HasOne(x => x.ShiftCategory)
+            .WithMany()
+            .HasForeignKey(x => x.ShiftCategoryId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<ShiftTabCategory>()
+            .HasIndex(x => x.ShiftCategoryId);
+
         // ShiftTabCompany: many-to-many company membership (a company may be on several tabs). Composite PK
         // (no more UNIQUE(CompanyId)); both FKs cascade.
         modelBuilder.Entity<ShiftTabCompany>()
@@ -1992,6 +2031,15 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<RoleTemplateGrant>()
             .HasIndex(rtg => new { rtg.RoleTemplateId, rtg.GrantTypeId, rtg.TargetJobTypeId })
             .IsUnique();
+
+        // Shipped grants the Owner removed on purpose: the boot seeding must not put them back (H7).
+        modelBuilder.Entity<RoleTemplateGrantExclusion>()
+            .HasIndex(e => new { e.RoleTemplateId, e.GrantTypeId, e.TargetJobTypeId })
+            .IsUnique();
+        modelBuilder.Entity<RoleTemplateGrantExclusion>()
+            .HasOne<RoleTemplate>().WithMany().HasForeignKey(e => e.RoleTemplateId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<RoleTemplateGrantExclusion>()
+            .HasOne<GrantType>().WithMany().HasForeignKey(e => e.GrantTypeId).OnDelete(DeleteBehavior.Cascade);
 
         // AppUser → RoleTemplate relationship
         modelBuilder.Entity<AppUser>()

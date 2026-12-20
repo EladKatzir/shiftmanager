@@ -853,6 +853,52 @@
              plus QA-specific companies (QA-Alpha, QA-Beta) under a new QA molecule.
              </summary>
         </member>
+        <member name="T:ShiftManager.Data.SeedData.RoleTemplateGrantReconciler">
+             <summary>
+             Boot-time reconcile of the shipped (system) role templates against <see cref="T:ShiftManager.Data.SeedData.RoleTemplateSeed"/>.
+            
+             Inserting missing seed rows never updates a row whose identity (template, grant type, target job type) already
+             exists, so a seed edit (a new scope for a grant) would never reach the database. This pass copies ScopeMode /
+             UseOwnJobType / CanOwn / CanGive from the seed onto those rows.
+            
+             A row the Owner changed in the UI carries <see cref="P:ShiftManager.Models.RoleTemplateGrant.IsOverride"/> = true and is NOT touched:
+             the Owner's choice outranks the seed. Before this check the flag was written in four places and read nowhere, so
+             every Owner edit of a shipped template reverted at the next restart (finding H7). Custom (non-system) templates
+             are never reconciled.
+            
+             A shipped row the Owner REMOVED is remembered in <see cref="T:ShiftManager.Models.RoleTemplateGrantExclusion"/>, so the "insert what is missing"
+             pass (which is how a release delivers a new grant to an existing deployment) does not put it back at the next restart.
+             </summary>
+        </member>
+        <member name="M:ShiftManager.Data.SeedData.RoleTemplateGrantReconciler.ReconcileAsync(ShiftManager.Data.AppDbContext,System.Collections.Generic.IEnumerable{ShiftManager.Models.RoleTemplateGrant})">
+            <summary>Returns how many rows were changed (saved).</summary>
+        </member>
+        <member name="M:ShiftManager.Data.SeedData.RoleTemplateGrantReconciler.MissingSeedRowsAsync(ShiftManager.Data.AppDbContext,System.Collections.Generic.IEnumerable{ShiftManager.Models.RoleTemplateGrant},System.Collections.Generic.IReadOnlyDictionary{System.Int32,System.String})">
+            <summary>
+            The seed rows this database does not have yet and the Owner has not removed. A row counts as present (or removed) under its
+            own job type id AND under the sentinel the seed uses for the same job type (a seeded "BR" grant is stored with the resolved
+            job type id, but the seed still says -1), otherwise every restart would insert the sentinel twin again.
+            </summary>
+        </member>
+        <member name="M:ShiftManager.Data.SeedData.RoleTemplateGrantReconciler.NoteRemovedAsync(ShiftManager.Data.AppDbContext,System.Int32,System.Int32,System.Nullable{System.Int32},System.Nullable{System.Int32})">
+            <summary>
+            Call BEFORE deleting <paramref name="row"/> (or before changing its target job type, with the old identity): records that the
+            Owner took this shipped grant away, in the same save as the delete. Custom (non-system) templates have no seed, so nothing is
+            recorded for them. Does not save.
+            </summary>
+        </member>
+        <member name="M:ShiftManager.Data.SeedData.RoleTemplateGrantReconciler.ClearRemovedAsync(ShiftManager.Data.AppDbContext,System.Int32,System.Int32,System.Nullable{System.Int32})">
+            <summary>Call when the Owner adds (or moves a grant to) this identity: it is wanted again. Does not save.</summary>
+        </member>
+        <member name="M:ShiftManager.Data.SeedData.RoleTemplateGrantReconciler.RestoreDefaultsAsync(ShiftManager.Data.AppDbContext,System.Int32,System.Collections.Generic.IEnumerable{ShiftManager.Models.RoleTemplateGrant},System.Collections.Generic.IReadOnlyDictionary{System.Int32,System.String})">
+            <summary>
+            "Restore the shipped defaults" for ONE system template: every shipped row goes back to the seed's scope and flags and loses its
+            IsOverride mark, a shipped row the Owner removed is inserted again, and the removal memory is cleared. Rows the Owner ADDED
+            that are not in the seed are left alone (that is a different decision). A seed row that targets a job type by sentinel
+            (resolved at the next start) is not inserted here, only forgotten, so the next start inserts and resolves it. Saves.
+            Existing users keep the grants they hold until the next login or an Apply (Back-fill); this only restores the template.
+            </summary>
+        </member>
         <member name="F:ShiftManager.Data.SeedData.RoleTemplateSeed.JT_SENTINEL_BR">
             <summary>
             Sentinel TargetJobTypeId values for deployment-specific JobTypes.
@@ -1366,6 +1412,23 @@
             Formats a time range from TimeSpan
             Example: "08:00 - 16:00"
             </summary>
+        </member>
+        <member name="T:ShiftManager.Helpers.GrantText">
+            <summary>
+            What the Owner pages print for a grant: a readable name, a plain-language description, and whether anything in the app checks it.
+            About half the shipped grants (including the ones that matter most, such as ManageJoinRequests and EditCompanyUsers) had no
+            name or description in the resource files, so the pages printed the raw resource key ("Grant_ManageJoinRequests").
+            A missing name now falls back to the key split into words; a grant nothing checks says so instead of staying silent.
+            </summary>
+        </member>
+        <member name="M:ShiftManager.Helpers.GrantText.DescriptionOf(ShiftManager.Models.GrantType,Microsoft.Extensions.Localization.IStringLocalizer{ShiftManager.Resources.SharedResources})">
+            <summary>
+            The description. A grant nothing checks always gets the plain statement that it does nothing yet, even when an old description
+            exists in the resource files ("Assign users to Hanava tech shifts" printed next to "Nothing checks this" contradicts itself).
+            </summary>
+        </member>
+        <member name="M:ShiftManager.Helpers.GrantText.CategoryLabel(ShiftManager.Models.Support.GrantCategory,Microsoft.Extensions.Localization.IStringLocalizer{ShiftManager.Resources.SharedResources})">
+            <summary>The category heading as words ("User management"), never the enum spelling.</summary>
         </member>
         <member name="T:ShiftManager.Helpers.ImageHelper">
             <summary>
@@ -3918,6 +3981,42 @@
             <inheritdoc />
         </member>
         <member name="M:ShiftManager.Migrations.AddHomeRotationProvenance.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:ShiftManager.Migrations.AddRoleTemplateGrantExclusions">
+            <inheritdoc />
+        </member>
+        <member name="M:ShiftManager.Migrations.AddRoleTemplateGrantExclusions.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:ShiftManager.Migrations.AddRoleTemplateGrantExclusions.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:ShiftManager.Migrations.AddRoleTemplateGrantExclusions.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:ShiftManager.Migrations.AddShiftTabCategories">
+            <inheritdoc />
+        </member>
+        <member name="M:ShiftManager.Migrations.AddShiftTabCategories.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:ShiftManager.Migrations.AddShiftTabCategories.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:ShiftManager.Migrations.AddShiftTabCategories.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:ShiftManager.Migrations.AddShiftTabOwnCategories">
+            <inheritdoc />
+        </member>
+        <member name="M:ShiftManager.Migrations.AddShiftTabOwnCategories.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:ShiftManager.Migrations.AddShiftTabOwnCategories.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:ShiftManager.Migrations.AddShiftTabOwnCategories.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
             <inheritdoc />
         </member>
         <member name="T:ShiftManager.Migrations.CalendarDayNoteJobTypeFanOutSql">
@@ -6973,6 +7072,18 @@
         <member name="P:ShiftManager.Models.RoleTemplate.IsVisibleInSignup">
             <summary>Controls whether role appears in public signup dropdown. Default: true.</summary>
         </member>
+        <member name="T:ShiftManager.Models.RoleTemplateGrantExclusion">
+             <summary>
+             A shipped (seeded) grant of a system role template that the Owner REMOVED on purpose.
+            
+             At every start the app inserts the seed rows a template is missing (that is how a new release delivers a new grant to an
+             existing deployment). Without this record, a row the Owner deleted looked "missing" and was put back at the next restart,
+             and every user of the template was re-provisioned with it (finding H7). The boot seeding skips an excluded identity;
+             adding the grant back, or "Restore defaults", deletes the exclusion.
+            
+             Identity = (template, grant type, target job type), exactly the unique key of <see cref="T:ShiftManager.Models.RoleTemplateGrant"/>.
+             </summary>
+        </member>
         <member name="T:ShiftManager.Models.RoleTemplateJobTypeLabel">
             <summary>
             Optional per-job-type display name overrides for role templates.
@@ -7120,12 +7231,36 @@
         <member name="P:ShiftManager.Models.ShiftTab.PrioritizeCompanyUsers">
             <summary>Prioritize this tab's companies' users in the assignment pickers (+ off-tab warning).</summary>
         </member>
+        <member name="T:ShiftManager.Models.ShiftTabCategory">
+            <summary>
+            Assigns a <see cref="P:ShiftManager.Models.ShiftTabCategory.ShiftCategory"/> to a <see cref="P:ShiftManager.Models.ShiftTabCategory.ShiftTab"/>: the tab shows every shift type of that category (now and later).
+            A VIEW setting only: a tab never narrows who may be assigned, which still hangs on <c>ShiftType.CategoryId</c> / <c>UserShiftCategory</c>.
+            "No rows and no shift-type picks for a tab" means "no restriction" (all shift types), exactly like <see cref="T:ShiftManager.Models.ShiftTabShiftType"/>.
+            Composite key <c>(ShiftTabId, ShiftCategoryId)</c>; both FKs cascade-delete.
+            </summary>
+        </member>
         <member name="T:ShiftManager.Models.ShiftTabCompany">
             <summary>
             Assigns a <see cref="P:ShiftManager.Models.ShiftTabCompany.Company"/> to a <see cref="P:ShiftManager.Models.ShiftTabCompany.ShiftTab"/> — the tab's people-view roster base +
             selector prioritization set. A company may now belong to MULTIPLE tabs (across job types and within a
             job type's tab set). Composite key <c>(ShiftTabId, CompanyId)</c>; both FKs cascade-delete.
             </summary>
+        </member>
+        <member name="T:ShiftManager.Models.ShiftTabGroup">
+            <summary>
+            A category that belongs to ONE <see cref="P:ShiftManager.Models.ShiftTabGroup.ShiftTab"/> only (the tab's "own" category), next to the molecule's shared
+            <see cref="T:ShiftManager.Models.ShiftCategory"/> list. It is a pure VIEW grouping: the shift types the tab picked and put in it
+            (<see cref="P:ShiftManager.Models.ShiftTabShiftType.TabGroupId"/>) are drawn under its heading on the By Shift calendar of that tab.
+            It carries NO eligibility: who may be assigned still hangs on <c>ShiftType.CategoryId</c> / <c>UserShiftCategory</c>, and a shift type
+            in an own category is simply an explicit pick of the tab, so the tab's shift-type set (<c>TabShowsShiftType</c>) is unchanged.
+            Deleting the tab deletes its own categories; deleting an own category leaves its shift types on the tab, ungrouped.
+            </summary>
+        </member>
+        <member name="P:ShiftManager.Models.ShiftTabGroup.Name">
+            <summary>Single-language display name (the same convention as the shared categories).</summary>
+        </member>
+        <member name="P:ShiftManager.Models.ShiftTabGroup.Color">
+            <summary>Strict #RRGGBB or null (see <c>ColorUtilities.SanitizeHexColor</c>); drawn only as a small dot / accordion accent.</summary>
         </member>
         <member name="T:ShiftManager.Models.ShiftTabShiftType">
             <summary>
@@ -7134,6 +7269,10 @@
             views, and "no rows for a tab" means "no restriction" (all job-type shift types). Composite key
             <c>(ShiftTabId, ShiftTypeId)</c>; both FKs cascade-delete.
             </summary>
+        </member>
+        <member name="P:ShiftManager.Models.ShiftTabShiftType.TabGroupId">
+            <summary>The tab's OWN category (<see cref="T:ShiftManager.Models.ShiftTabGroup"/>) this row is drawn under on the By Shift view; null = no own category.
+            Cleared (SET NULL) when that category is deleted: the shift type stays on the tab.</summary>
         </member>
         <member name="M:ShiftManager.Models.ShiftType.IsHomeKey(System.String)">
             <summary>
@@ -8507,6 +8646,15 @@
         <member name="M:ShiftManager.Pages.Admin.AuditLogModel.BuildQuery">
             <summary>The page's rows with the filters applied: the SAME query the screen and the CSV use (PT-24 search parity, local dates).</summary>
         </member>
+        <member name="M:ShiftManager.Pages.Admin.CompaniesModel.CanEditCompanyAsync(System.Int32)">
+            <summary>
+            EditCompany over THIS desk. The page policy (Grant:EditCompany) only proves the caller holds the grant somewhere, so a Director
+            of one molecule could rename, move or delete a desk of another. AdminAccess is exempt, like every other page.
+            </summary>
+        </member>
+        <member name="M:ShiftManager.Pages.Admin.CompaniesModel.CanEditMoleculeAsync(System.Int32)">
+            <summary>EditCompany over the destination molecule of a move (same exemption as <see cref="M:ShiftManager.Pages.Admin.CompaniesModel.CanEditCompanyAsync(System.Int32)"/>).</summary>
+        </member>
         <member name="M:ShiftManager.Pages.Admin.CompaniesModel.ContainsDangerousContent(System.String)">
             <summary>
             Detects potentially dangerous content like script tags, HTML tags, and JavaScript event handlers
@@ -8528,6 +8676,13 @@
         </member>
         <member name="M:ShiftManager.Pages.Admin.CompaniesModel.OnPostMoveCompanyAsync">
             <summary>Move a company (with its users) to another molecule. Deletes shifts; keeps vacations.</summary>
+        </member>
+        <member name="M:ShiftManager.Pages.Admin.DirectorsModel.RefuseAsync(System.Int32,System.Int32,System.Int32[])">
+            <summary>
+            The page policy (Grant:AssignRoles) only proves the caller holds the grant somewhere. Giving, moving or taking away a director's
+            desk also needs AssignRoles over THAT desk, and a rank at or above the director's (never act on someone more senior). AdminAccess is
+            exempt, like every other page. Returns the localized refusal, or null when allowed.
+            </summary>
         </member>
         <member name="M:ShiftManager.Pages.Admin.DutyRotation.IndexModel.PersonOfThisDeskAsync(System.Int32)">
             <summary>
@@ -8560,8 +8715,14 @@
         </member>
         <member name="M:ShiftManager.Pages.Admin.HomeTypes.IndexModel.PeopleOfMoleculeAsync(System.Int32,System.Collections.Generic.ICollection{System.Int32})">
             <summary>
-            D27: the people among <paramref name="userIds"/> who work in one of the molecule's desks, with their names (the same filter
-            <c>AssignUsersAsync</c> applies). Used only to name an audit row; nothing read here reaches the caller.
+            D27: the people among <paramref name="userIds"/> who work in one of the molecule's desks, with their names. Used only to name an
+            audit row; nothing read here reaches the caller.
+            </summary>
+        </member>
+        <member name="M:ShiftManager.Pages.Admin.HomeTypes.IndexModel.NamesOfAsync(System.Collections.Generic.ICollection{System.Int32})">
+            <summary>
+            F2: id and display name of exactly the people <c>AssignUsersAsync</c> reported it assigned, so the audit row cannot disagree with the
+            service's own filter. Used only to name an audit row; nothing read here reaches the caller.
             </summary>
         </member>
         <member name="P:ShiftManager.Pages.Admin.HomeTypes.IndexModel.ActableUserIds">
@@ -8642,6 +8803,9 @@
             Returns null if the input is empty or doesn't match the expected format.
             </summary>
         </member>
+        <member name="M:ShiftManager.Pages.Admin.Organization.Grants.AssignModel.Fail(System.String)">
+            <summary>A refusal the user can SEE: this page never renders <c>Error</c> itself, so it also goes to TempData, which the layout turns into a FeedbackModal.</summary>
+        </member>
         <member name="T:ShiftManager.Pages.Admin.Organization.Hierarchy.IndexModel">
             <summary>
             Hierarchy Overview - Visual tree structure of Project → Area → Molecule
@@ -8656,6 +8820,9 @@
         </member>
         <member name="M:ShiftManager.Pages.Admin.Organization.IndexModel.CurrentUserCanManageMoleculeAsync(System.Int32)">
             <summary>Scoped check — used by POST handlers. Verifies the grant covers the target molecule.</summary>
+        </member>
+        <member name="M:ShiftManager.Pages.Admin.Organization.Roles.AssignModel.Fail(System.String)">
+            <summary>A refusal the user can SEE: this page never renders <c>Error</c> itself, so it also goes to TempData, which the layout turns into a FeedbackModal.</summary>
         </member>
         <member name="F:ShiftManager.Pages.Admin.Organization.ShiftGroupings.IndexModel.GrantKey">
             <summary>The grant of this page's policy (<c>Grant:ManageShiftGroupings</c>); the scope check asks for the same one.</summary>
@@ -8703,21 +8870,60 @@
             JSON deserialization model for hours entries posted from the client.
             </summary>
         </member>
+        <member name="T:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.ShiftTypeOption">
+            <summary>CategoryId is set only when the row's category is one of the molecule's active categories (the picker groups by it).</summary>
+        </member>
+        <member name="M:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.ShiftTypeOption.#ctor(System.Int32,System.String,System.Boolean,System.Nullable{System.Int32})">
+            <summary>CategoryId is set only when the row's category is one of the molecule's active categories (the picker groups by it).</summary>
+        </member>
+        <member name="T:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.TabVM">
+            <summary>CategoryIds = the categories the tab ticks; ShowsNoShiftTypes = the tab ticks something yet shows only the rows that are on every tab.</summary>
+        </member>
+        <member name="M:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.TabVM.#ctor(System.Int32,System.String,System.String,System.String,System.Boolean,System.Collections.Generic.HashSet{System.Int32},System.Collections.Generic.HashSet{System.Int32},System.Int32,System.Int32,System.Int32,System.Boolean,System.Collections.Generic.HashSet{System.Int32},System.Boolean,System.Collections.Generic.IReadOnlyList{ShiftManager.Services.TabOwnCategory})">
+            <summary>CategoryIds = the categories the tab ticks; ShowsNoShiftTypes = the tab ticks something yet shows only the rows that are on every tab.</summary>
+        </member>
+        <member name="P:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.PickerCategories">
+            <summary>The molecule's categories offered in the shift-type picker: one with a shift type on THIS calendar, or one a tab of this calendar already ticks
+            (so a ticked one can always be unticked). Empty = the picker is the flat list, exactly as before categories.</summary>
+        </member>
+        <member name="P:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.EmptyTabNames">
+            <summary>Current-language names of the visible tabs that tick something yet show only the rows that are on every tab (warned about above the table).</summary>
+        </member>
+        <member name="P:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.OwnCategoriesJson">
+            <summary>The tab's OWN categories as the form's script writes them: <c>[{"id":0,"name":"..","color":"#RRGGBB","shiftTypeIds":[1,2]}]</c>.
+            null (field absent) = leave the tab's own categories as they are; "[]" = remove them all. See <see cref="M:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.TryParseOwnCategories(System.String,System.Collections.Generic.List{ShiftManager.Services.TabOwnCategoryInput}@)"/>.</summary>
+        </member>
+        <member name="P:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.CanCreateSharedCategory">
+            <summary>Whether the viewer may also create a SHARED category from this page (ManageShiftCategories on the molecule).</summary>
+        </member>
         <member name="M:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.DisambiguatedName(ShiftManager.Models.ShiftType,System.String,System.Collections.Generic.Dictionary{System.Int32,System.String},System.Int32)">
             <summary>C1 gap 9: the editor name of a shift type. A desk-scoped type (the desk is one of the molecule's) gets
             "{name} - {desk}"; an area-wide type created in ANOTHER molecule gets "{name} - {Area}"; any other row keeps its name.</summary>
         </member>
-        <member name="M:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.GetAlwaysOnShiftTypeIdsAsync(System.Int32,System.Nullable{System.Int32})">
-            <summary>C1 gap 3: the ids of the rows of the calendar (molecule, job type) that are on every tab whatever a tab ticks.
-            The save recomputes this server-side, so an always-on id in a POST is never trusted.</summary>
+        <member name="M:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.GetAlwaysOnAndCoveredShiftTypeIdsAsync(System.Int32,System.Nullable{System.Int32},System.Collections.Generic.IReadOnlyCollection{System.Int32})">
+            <summary>C1 gap 3: the ids of the rows of the calendar (molecule, job type) that are on every tab whatever a tab ticks
+            (<c>AlwaysOn</c>), plus the ids of the rows whose category is among <paramref name="tickedCategoryIds"/> (<c>Covered</c>: the tab shows
+            them through the category, so they are never stored as explicit picks). The save recomputes both server-side, so neither is trusted from a POST.</summary>
         </member>
         <member name="M:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.ResolveShiftTypeIdsToSave(System.Collections.Generic.IEnumerable{System.Int32},System.Collections.Generic.IReadOnlyCollection{System.Int32},System.Collections.Generic.IReadOnlySet{System.Int32})">
             <summary>C1 gap 3: which shift-type ids an editor save stores. R = the ticked rows that are not always-on, SR = the stored
             rows that are not always-on, SA = the stored always-on rows (always-on ids in the POST are dropped). (a) R not empty: R and
             SA. (b) R empty while SR is not: nothing ("show all", the person unticked every row). (c) R and SR both empty: SA, unchanged.</summary>
         </member>
+        <member name="M:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.TryParseOwnCategories(System.String,System.Collections.Generic.List{ShiftManager.Services.TabOwnCategoryInput}@)">
+            <summary>Reads the posted own categories. <c>json</c> null = the field was not posted: <paramref name="parsed"/> stays null and the tab's own
+            categories are left alone. Returns false (refuse the save) for malformed or oversized JSON, an empty/overlong/duplicate name, or more than
+            <see cref="F:ShiftManager.Models.ShiftTabGroup.MaxPerTab"/> categories. Ids and shift-type ids are NOT trusted here: the service re-checks them against the tab.</summary>
+        </member>
         <member name="M:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.ComputeUncovered(System.Collections.Generic.IEnumerable{System.Int32},System.Collections.Generic.List{System.Collections.Generic.HashSet{System.Int32}})">
             <summary>Shift-type ids covered by NO tab. An empty tab means "all" → coverage complete.</summary>
+        </member>
+        <member name="M:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.OnPostCreateSharedCategoryAsync(System.String,System.String)">
+            <summary>
+            AJAX: creates a SHARED category (the molecule's one list, also on Shift Blueprints) from this page, so the choice "only this tab / shared"
+            can be made where the category is wanted. It needs ManageShiftCategories on the molecule IN ADDITION to the page's ManageCalendarTabs, and starts
+            empty: assigning shift types to a shared category changes who may be assigned, which stays a Blueprints job. Re-verifies the molecule (IDOR).
+            </summary>
         </member>
         <member name="M:ShiftManager.Pages.Admin.Organization.Tabs.IndexModel.OnPostMoveAsync(System.Int32,System.String)">
             <summary>C1 gap 4: moves a tab one place earlier (-1) or later (+1) in its calendar's strip. Re-verifies the tab's own
@@ -8776,6 +8982,14 @@
         <member name="P:ShiftManager.Pages.Admin.UsersModel.JobTypesByCompany">
             <summary>Maps companyId → list of valid jobTypeIds, for client-side filtering in the add-user form.</summary>
         </member>
+        <member name="P:ShiftManager.Pages.Admin.UsersModel.SelectableRoleTemplates">
+            <summary>The subset of <see cref="P:ShiftManager.Pages.Admin.UsersModel.AssignableRoleTemplates"/> the signed-in user may actually hand out (role-type authority AND
+            rank). The dropdowns list this, so nobody is offered a role the server would refuse; display lookups keep the wider list.</summary>
+        </member>
+        <member name="P:ShiftManager.Pages.Admin.UsersModel.UserSearch">
+            <summary>Free-text search over the users this admin may already see. Applied server-side, before pagination, because the page renders only
+            <see cref="P:ShiftManager.Pages.Admin.UsersModel.PageSize"/> rows: a client-only filter can never find a person who sits on another page.</summary>
+        </member>
         <member name="P:ShiftManager.Pages.Admin.UsersModel.CreateUserCompanies">
             <summary>
             Companies offered in the ADD-USER form. Separate from <see cref="P:ShiftManager.Pages.Admin.UsersModel.Companies"/> on purpose:
@@ -8789,6 +9003,10 @@
             Set when a normal delete was blocked by FK constraints (error code 19).
             The view uses this to render the "Force delete anyway" option.
             </summary>
+        </member>
+        <member name="M:ShiftManager.Pages.Admin.UsersModel.MatchesUserSearch(ShiftManager.Pages.Admin.UsersModel.UserVM,System.String)">
+            <summary>The columns the search box covers (the placeholder promises name or e-mail; the company, job type and department columns are a courtesy,
+            as are the other companies of a multi-company user). Case-insensitive, ordinal, like the box's former in-page filter.</summary>
         </member>
         <member name="M:ShiftManager.Pages.Admin.UsersModel.RoleChangeAuditTextAsync(ShiftManager.Models.AppUser,ShiftManager.Models.Support.UserRole,System.Nullable{System.Int32})">
             <summary>PT-25a: "Changed the role of {person} from {old role} to {new role}", each role followed by its role template when it
@@ -8821,7 +9039,7 @@
             <summary>
             Shared edit gate for the DoesShifts / category handlers — mirrors the JobType/Toggle handlers:
             loads the (cross-company) user and confirms the caller holds AdminAccess or EditCompanyUsers for
-            the user's company. Returns the resolved user + caller id, or a localized error string.
+            the user's company AND may act on that user's rank. Returns the resolved user + caller id, or a localized error string.
             </summary>
         </member>
         <member name="M:ShiftManager.Pages.Admin.UsersModel.OnGetDoesShiftsImpactAsync(System.Int32)">
@@ -8945,6 +9163,19 @@
             molecule/area/owner matrix), AND be permitted to assign the target user's role in the
             destination (CanAssignRoleAsync — same gate role-changes use, blocks downgrading a higher admin).
             </summary>
+        </member>
+        <member name="M:ShiftManager.Pages.Admin.UsersModel.TemplateRefusalKeyAsync(System.Int32,ShiftManager.Models.RoleTemplate)">
+            <summary>The localization key of why <paramref name="actorUserId"/> may not hand out <paramref name="template"/>, or null when they may.</summary>
+        </member>
+        <member name="M:ShiftManager.Pages.Admin.UsersModel.MembershipTemplateRefusalKeyAsync(System.Int32,System.Nullable{System.Int32},System.Nullable{System.Int32})">
+            <summary>
+            Membership add/update: the localization key of why the requested template may not be given, or null. A template id that
+            matches no template is refused; an UPDATE that leaves the membership's template unchanged is not a new assignment and is
+            never refused here (so a Lead can still change the shifts flag of a membership that carries a more senior template).
+            </summary>
+        </member>
+        <member name="M:ShiftManager.Pages.Admin.UsersModel.MembershipOfAsync(System.Int32,System.Int32,System.Int32)">
+            <summary>The active membership with this id, only when it is the one for this user and desk that the request was authorised for.</summary>
         </member>
         <member name="T:ShiftManager.Pages.Admin.UsersModel.__LogBatchApprovalSuccessStruct">
             <summary> This API supports the logging infrastructure and is not intended to be used directly from your code. It is subject to change in the future. </summary>
@@ -10719,14 +10950,14 @@
             last assignment must not make the row vanish under the draft).
             </summary>
         </member>
-        <member name="M:ShiftManager.Pages.Calendar.ShiftsModel.ShiftRowOrderDefaultsAsync(System.Int32,System.Linq.IQueryable{ShiftManager.Models.ShiftType},System.Collections.Generic.List{ShiftManager.Models.ShiftType},System.Collections.Generic.List{ShiftManager.ViewComponents.ExcelCalendarRow},System.Collections.Generic.List{ShiftManager.ViewComponents.ExcelCalendarGroup})">
+        <member name="M:ShiftManager.Pages.Calendar.ShiftsModel.ShiftRowOrderDefaultsAsync(System.Int32,System.Linq.IQueryable{ShiftManager.Models.ShiftType},System.Collections.Generic.List{ShiftManager.Models.ShiftType},System.Collections.Generic.List{ShiftManager.ViewComponents.ExcelCalendarRow},System.Collections.Generic.List{ShiftManager.ViewComponents.ExcelCalendarGroup},System.Collections.Generic.IReadOnlyList{ShiftManager.Services.TabOwnCategory})">
             <summary>
             F-A (D23): the full default order of the By Shift grid when the view that is shown is narrower than the calendar (Just mine, a tab, a
             shift type the desk hides), else null. The rows and groups of the whole calendar are the page's own category grouping over its whole
             set of shift types (only ids and order are read, so the rows are bare); the shown view is whatever the page drew.
             </summary>
         </member>
-        <member name="M:ShiftManager.Pages.Calendar.ShiftsModel.UserRowOrderDefaultsAsync(System.Collections.Generic.List{ShiftManager.Models.AppUser},System.Int32,System.Collections.Generic.List{ShiftManager.ViewComponents.ExcelCalendarRow},System.Collections.Generic.List{ShiftManager.ViewComponents.ExcelCalendarGroup})">
+        <member name="M:ShiftManager.Pages.Calendar.ShiftsModel.UserRowOrderDefaultsAsync(System.Collections.Generic.List{ShiftManager.Models.AppUser},System.Int32,System.Collections.Generic.List{ShiftManager.ViewComponents.ExcelCalendarRow},System.Collections.Generic.List{ShiftManager.ViewComponents.ExcelCalendarGroup},System.Collections.Generic.IReadOnlySet{System.Int32})">
             <summary>
             F-A (D23): the full default order of the By Person grid when Just mine or the tab roster narrows it, else null: the rows and groups the
             page's own grouping (distribution lists or categories) builds for the WHOLE roster, with no cell data (only ids and order are read).
@@ -10748,7 +10979,7 @@
             drives the per-row company badge (null to suppress, e.g. inside a company group where it is redundant).
             </summary>
         </member>
-        <member name="M:ShiftManager.Pages.Calendar.ShiftsModel.BuildCategoryGroupedRowsAsync(System.Collections.Generic.List{ShiftManager.Models.AppUser},System.Int32,System.Collections.Generic.List{ShiftManager.Models.ShiftInstance},System.Collections.Generic.List{ShiftManager.Models.ShiftAssignment},System.Collections.Generic.Dictionary{System.ValueTuple{System.Int32,System.DateOnly},ShiftManager.Services.FyiOverlayData},System.Collections.Generic.Dictionary{System.Int32,System.String},System.Collections.Generic.Dictionary{System.ValueTuple{System.Int32,System.DateOnly},System.Collections.Generic.List{System.ValueTuple{System.Int32,System.String}}},System.Collections.Generic.Dictionary{System.ValueTuple{System.Int32,System.DateOnly},System.String})">
+        <member name="M:ShiftManager.Pages.Calendar.ShiftsModel.BuildCategoryGroupedRowsAsync(System.Collections.Generic.List{ShiftManager.Models.AppUser},System.Int32,System.Collections.Generic.List{ShiftManager.Models.ShiftInstance},System.Collections.Generic.List{ShiftManager.Models.ShiftAssignment},System.Collections.Generic.Dictionary{System.ValueTuple{System.Int32,System.DateOnly},ShiftManager.Services.FyiOverlayData},System.Collections.Generic.Dictionary{System.Int32,System.String},System.Collections.Generic.Dictionary{System.ValueTuple{System.Int32,System.DateOnly},System.Collections.Generic.List{System.ValueTuple{System.Int32,System.String}}},System.Collections.Generic.Dictionary{System.ValueTuple{System.Int32,System.DateOnly},System.String},System.Collections.Generic.IReadOnlySet{System.Int32})">
             <summary>
             Default by-user grouping (replaces the legacy PrimaryShiftType/tech + flat paths). Users with
             DoesShifts = true render under EACH ShiftCategory they belong to — the same user appears as a
@@ -10757,7 +10988,14 @@
             any participant who is not mapped to a category — falls under their Company header.
             </summary>
         </member>
-        <member name="M:ShiftManager.Pages.Calendar.ShiftsModel.BuildShiftCategoryGroupsAsync(System.Int32,System.Collections.Generic.List{ShiftManager.ViewComponents.ExcelCalendarRow})">
+        <member name="M:ShiftManager.Pages.Calendar.ShiftsModel.TabOwnGroupId(System.Int32)">
+            <summary>The by-shift group id of a tab's own category (never collides with <c>category-{id}</c> or <c>category-other</c>).</summary>
+        </member>
+        <member name="M:ShiftManager.Pages.Calendar.ShiftsModel.ApplyTabOwnCategories(System.Collections.Generic.List{ShiftManager.ViewComponents.ExcelCalendarRow},System.Collections.Generic.IReadOnlyList{ShiftManager.Services.TabOwnCategory})">
+            <summary>Moves the rows of the shift types a tab put in one of its OWN categories into that category's group (an own category wins over the
+            shift type's shared category on this tab). Rows are <c>shift-{shiftTypeId}</c>; nothing else is touched.</summary>
+        </member>
+        <member name="M:ShiftManager.Pages.Calendar.ShiftsModel.BuildShiftCategoryGroupsAsync(System.Int32,System.Collections.Generic.List{ShiftManager.ViewComponents.ExcelCalendarRow},System.Collections.Generic.IReadOnlyList{ShiftManager.Services.TabOwnCategory})">
             <summary>
             Groups the by-shift view rows by their owning ShiftCategory. Returns null (flat layout) when no shift
             type in the molecule is categorized, so molecules not yet using categories are unaffected. Shift rows
@@ -11257,6 +11495,9 @@
         <member name="P:ShiftManager.Pages.Owner.BlueprintsModel.NewShiftNoColor">
             <summary>Plan 11 A1: "No color", ticked by default - a new shift type stays uncoloured unless the user unticks it.</summary>
         </member>
+        <member name="P:ShiftManager.Pages.Owner.BlueprintsModel.CanManageCalendarTabs">
+            <summary>Whether the user may open the Calendar Tabs page for the selected molecule (the link under the categories section).</summary>
+        </member>
         <member name="P:ShiftManager.Pages.Owner.BlueprintsModel.ShowAllJobTypes">
             <summary>
             PT-05 (R164): by default the page lists only the shift types the viewer may edit; with this set it lists every shift type
@@ -11370,6 +11611,10 @@
         </member>
         <member name="M:ShiftManager.Pages.Owner.BlueprintsModel.DeskHideAvailableAsync">
             <summary>PT-07: whether "Hide from my calendar" exists - the annotations switch is on and the visibility service is wired (never fails open).</summary>
+        </member>
+        <member name="M:ShiftManager.Pages.Owner.BlueprintsModel.TabNamesOfCategoryAsync(System.Int32)">
+            <summary>Current-language names of the calendar tabs that tick this category, in strip order (the delete confirmation names them).
+            SECURITY-AUDITED: SAFE - ShiftTab has no tenant filter; the category's molecule was authorised by the caller.</summary>
         </member>
         <member name="M:ShiftManager.Pages.Owner.BlueprintsModel.CheckEditGrantForShiftTypeAsync(System.Int32,ShiftManager.Models.ShiftType)">
             <summary>
@@ -11522,6 +11767,9 @@
             Supports CanGive delegation with depth limiting.
             </summary>
         </member>
+        <member name="P:ShiftManager.Pages.Owner.Hub.GrantsModel.PreviewTemplateId">
+            <summary>The template a dry-run / audit just ran for, so the Back-fill button below it defaults to the SAME template instead of "All templates".</summary>
+        </member>
         <member name="M:ShiftManager.Pages.Owner.Hub.GrantsModel.AuditAsync(ShiftManager.Services.AuditEntry)">
             <summary>PT-25a: one audit row for the signed-in admin's action (no actor claim: the audit service's own current-user lookup).</summary>
         </member>
@@ -11604,6 +11852,13 @@
         <member name="M:ShiftManager.Pages.Owner.Hub.RoleTemplates.EditModel.OnPostUpdateGrantAsync(ShiftManager.Pages.Owner.Hub.RoleTemplates.EditModel.UpdateGrantRequest)">
             <summary>
             Update an existing grant on this role template (AJAX).
+            </summary>
+        </member>
+        <member name="M:ShiftManager.Pages.Owner.Hub.RoleTemplates.EditModel.OnPostRestoreDefaultsAsync">
+            <summary>
+            "Restore defaults" (AJAX): every shipped grant of this template goes back to the shipped scope and flags (and loses its
+            "changed by you" mark), a shipped grant the Owner removed comes back, and the removal memory is cleared. Grants the Owner added
+            are left alone. Existing holders are not touched: they get the restored values at their next login or an Apply.
             </summary>
         </member>
         <member name="M:ShiftManager.Pages.Owner.Hub.RoleTemplates.EditModel.OnPostRemoveGrantAsync(ShiftManager.Pages.Owner.Hub.RoleTemplates.EditModel.RemoveGrantRequest)">
@@ -17330,6 +17585,40 @@
             further. Unknown/absent grant keys resolve to an empty set, never null.
             </remarks>
         </member>
+        <member name="M:ShiftManager.Services.GrantService.ApplyPlanAsync(System.Int32,ShiftManager.Services.AutoGrantPlan)">
+            <summary>Writes a plan produced by <see cref="M:ShiftManager.Services.GrantService.PlanAutoGrantsAsync(System.Int32,System.Int32,ShiftManager.Services.GrantScope)"/>. Callers that already hold the plan (the back-fill, which
+            reports exactly what it changed) apply it directly instead of planning twice.</summary>
+        </member>
+        <member name="F:ShiftManager.Services.GrantService.AutoGrantNotePrefix">
+            <summary>Notes text the login/back-fill writer leaves. The create/approve/membership writer leaves
+            <see cref="F:ShiftManager.Services.GrantService.OnboardingNotePrefix"/>; both end with the template key and BOTH are the template's own rows.</summary>
+        </member>
+        <member name="M:ShiftManager.Services.GrantService.PlanAutoGrantsAsync(System.Int32,System.Int32,ShiftManager.Services.GrantScope)">
+             <summary>
+             What <see cref="M:ShiftManager.Services.GrantService.ApplyAutoGrantsAsync(System.Int32,System.Int32,ShiftManager.Services.GrantScope)"/> would change for this user, computed without writing. The back-fill preview and
+             the apply share this one calculation, so a dry run can never promise something Apply does not do (or the reverse).
+            
+             Added: grants the template expects that the user does not hold at that exact scope.
+             Removed: stale rows of THIS template - an auto-grant whose note names the template and which the template no longer
+               expects (the scope was narrowed, the job type changed, the grant was taken off the template). Rows of the legacy
+               "Auto-granted from role" wording are judged as before. Rows of the "Onboarding grant from role template" wording
+               (what every creation path writes, which the cleanup never saw: finding H5) are removed only when they hang off one
+               of the user's own desks, so a row that belongs to some other hierarchy is never this cleanup's to delete.
+               Manual grants and other templates' rows are never candidates.
+             Updated: rows the template still expects at the same scope whose CanOwn/CanGive no longer match the template.
+            
+             A user who also holds a secondary membership under the SAME template is judged against that desk as well, so narrowing the
+             template replaces the molecule row with one row per desk instead of stripping the second desk.
+             </summary>
+        </member>
+        <member name="M:ShiftManager.Services.GrantService.IsOnDeskOf(ShiftManager.Models.Grant,ShiftManager.Services.GrantScope)">
+            <summary>The row names only places on the user's own desk (any id it carries equals the desk's). The job type is the
+            one dimension a template changes on purpose, so it never decides whether a row is "on the desk".</summary>
+        </member>
+        <member name="M:ShiftManager.Services.GrantService.BuildFullScopeForCompanyAsync(System.Int32,System.Nullable{System.Int32},System.Nullable{System.Int32})">
+            <summary>The full hierarchy of a company (the raw material a template's ScopeMode is applied to), the same shape the
+            login and back-fill use for the home desk.</summary>
+        </member>
         <member name="M:ShiftManager.Services.GrantService.DetermineEffectiveScope(ShiftManager.Models.Support.GrantScopeMode,ShiftManager.Services.GrantScope)">
             <summary>
             Extracts exactly ONE scope level from the full hierarchy roleScope.
@@ -17350,6 +17639,27 @@
              granter with CanGive=true could delegate to a target with MoleculeId from Area B,
              because ScopeCovers had no way to know which area the target's molecule belonged to.
              </summary>
+        </member>
+        <member name="M:ShiftManager.Services.GrantService.ResolveTargetHierarchyAsync(ShiftManager.Services.GrantScope)">
+            <summary>The area of the target's molecule, and the molecule and area of the target's company (null when absent).</summary>
+        </member>
+        <member name="M:ShiftManager.Services.GrantService.CanAssignAtScopeAsync(System.Int32,System.String,ShiftManager.Services.GrantScope,System.Boolean,System.Nullable{System.Int32})">
+            <inheritdoc/>
+        </member>
+        <member name="T:ShiftManager.Services.GrantService.NormalizedScope">
+            <summary>The coherent, deepest-level form of a requested scope (see <see cref="M:ShiftManager.Services.GrantService.NormalizeRequestedScopeAsync(ShiftManager.Services.GrantScope)"/>).</summary>
+        </member>
+        <member name="M:ShiftManager.Services.GrantService.NormalizedScope.#ctor(ShiftManager.Services.GrantScope,System.Nullable{System.Int32},System.Nullable{System.Int32})">
+            <summary>The coherent, deepest-level form of a requested scope (see <see cref="M:ShiftManager.Services.GrantService.NormalizeRequestedScopeAsync(ShiftManager.Services.GrantScope)"/>).</summary>
+        </member>
+        <member name="M:ShiftManager.Services.GrantService.NormalizeRequestedScopeAsync(ShiftManager.Services.GrantScope)">
+            <summary>
+            Reduces a posted scope to the single deepest node it names, after checking that every id it carries is real and lies on
+            ONE chain (company inside the molecule inside the area inside the project). Coverage is then decided on that node, so a
+            forged mix such as "my own desk plus another molecule's id" cannot ride on the desk. A department is judged by its
+            molecule (a department belongs to a molecule). Returns null for an unknown or contradictory id, or for a scope that names
+            nothing at all (a self-only scope cannot be handed to somebody else).
+            </summary>
         </member>
         <member name="M:ShiftManager.Services.GrantService.ScopeCovers(ShiftManager.Models.Grant,ShiftManager.Services.GrantScope,System.Nullable{System.Int32},System.Nullable{System.Int32},System.Nullable{System.Int32})">
              <summary>
@@ -17425,6 +17735,34 @@
             <see cref="P:ShiftManager.Models.GrantType.NameKey"/> stored on each grant type rather than assuming the
             "Grant_{Key}" naming convention.
             </summary>
+        </member>
+        <member name="T:ShiftManager.Services.GrantUsage">
+             <summary>
+             Which grant types NOTHING in the app checks. Giving or removing one of these changes nothing a user can see: no page, service,
+             policy, tag helper or script asks for it. The Owner pages say so next to the grant, so nobody edits the wrong grant believing
+             it gates something (the earlier attempt to widen "who sees users" edited <c>CreateUsers</c>, which is on this list).
+            
+             This is a registry, not a guess: <c>GrantUsageRegistryTests</c> scans the source for every grant key (a quoted key in code, a
+             <c>Grant:Key</c> policy, a <c>&lt;require-grant key="..."&gt;</c>) and fails when this list and the code disagree, in either
+             direction. Start checking a grant and the test tells you to take it off the list.
+             </summary>
+        </member>
+        <member name="F:ShiftManager.Services.GrantUsage.JobTypeNarrowingIsPartlyIgnored">
+            <summary>
+            Grants some screen decides by DESK only, ignoring the "own job type" narrowing on the row (the Users list, the desk-level checks in
+            Users / Roles index / Directors / Companies), while other screens do honour it. For these, "own job type only" together with a scope
+            wider than the person's desk does not mean the same thing everywhere, and the Owner page warns about exactly that.
+            Shift and analytics grants are not on the list: their screens all honour the job type.
+            </summary>
+        </member>
+        <member name="F:ShiftManager.Services.GrantUsage.ScopeIsNotUsed">
+            <summary>
+            Grants the app checks WITHOUT looking at where the person holds them (a plain "does this person hold it anywhere" check), so the scope
+            column on their row changes nothing. The Owner page says "applies everywhere" instead of printing a scope sentence that would be false.
+            </summary>
+        </member>
+        <member name="M:ShiftManager.Services.GrantUsage.IsChecked(System.String)">
+            <summary>True when at least one place in the app checks this grant type.</summary>
         </member>
         <member name="T:ShiftManager.Services.GriffinApiLogService">
             <summary>
@@ -19927,6 +20265,13 @@
             grant types alone reported these as "nothing to do", which made a real configuration change
             look like it had failed.</summary>
         </member>
+        <member name="P:ShiftManager.Services.BackfillReport.UsersWithRowsToRemove">
+            <summary>Stale rows Execute will DELETE (the template no longer expects them, e.g. after its scope was narrowed).
+            The earlier preview never mentioned removals, so a narrowing looked like "nothing to do" while Execute deleted rows.</summary>
+        </member>
+        <member name="P:ShiftManager.Services.BackfillReport.UsersWithFlagChanges">
+            <summary>Rows the template still expects whose "can use" / "can give" flags Execute will bring in line.</summary>
+        </member>
         <member name="T:ShiftManager.Services.BackfillReportEntry">
             <summary>Per-user drift entry.</summary>
         </member>
@@ -19935,6 +20280,12 @@
         </member>
         <member name="P:ShiftManager.Services.BackfillReportEntry.ScopeMismatchCount">
             <summary>Grant keys the user holds at the wrong scope; Execute will re-scope these.</summary>
+        </member>
+        <member name="P:ShiftManager.Services.BackfillReportEntry.RowsToRemoveCount">
+            <summary>Stale rows that will be removed, and the grant keys they belong to.</summary>
+        </member>
+        <member name="P:ShiftManager.Services.BackfillReportEntry.FlagChangeCount">
+            <summary>Rows whose flags (can use / can give) will be updated, and the grant keys they belong to.</summary>
         </member>
         <member name="T:ShiftManager.Services.SurplusReportEntry">
             <summary>Per-user surplus entry — auto-grants no longer in their template.</summary>
@@ -19951,6 +20302,9 @@
         <member name="P:ShiftManager.Services.BackfillResult.TotalGrantsRemoved">
             <summary>Superseded rows removed. Reported separately because a RE-SCOPE removes one row and
             adds another: netting them (rows-after minus rows-before) reported a real change as zero.</summary>
+        </member>
+        <member name="P:ShiftManager.Services.BackfillResult.TotalGrantsUpdated">
+            <summary>Rows kept in place whose "can use" / "can give" flags were brought in line with the template.</summary>
         </member>
         <member name="M:ShiftManager.Services.IGrantService.GetCompanyScopeMatchesAsync(System.Int32,System.String,System.Collections.Generic.IEnumerable{System.ValueTuple{System.Int32,System.Nullable{System.Int32}}})">
             <summary>
@@ -20029,6 +20383,31 @@
             NOT be self-servable by every employee.
             </summary>
         </member>
+        <member name="M:ShiftManager.Services.IGrantService.CanAssignAtScopeAsync(System.Int32,System.String,ShiftManager.Services.GrantScope,System.Boolean,System.Nullable{System.Int32})">
+             <summary>
+             Scope-aware companion to the "you cannot give away more than you hold" rule that the grant pages apply: may
+             <paramref name="actorUserId"/> hand out grant <paramref name="grantKey"/> at <paramref name="requestedScope"/>?
+            
+             True when the actor holds AdminAccess, or when one of the actor's OWN rows of that grant type covers the requested scope
+             (same hierarchy coverage rules as <see cref="M:ShiftManager.Services.IGrantService.CanUserGrantAsync(System.Int32,System.Int32,ShiftManager.Services.GrantScope)"/>), so a Lead who holds a grant for their molecule can
+             pass it on inside that molecule and nowhere else. The requested scope must also be coherent (a desk inside the molecule
+             inside the area it names; an id that does not exist or contradicts another id is refused), and an all-empty "self" scope
+             is not delegable, except that with <paramref name="targetUserId"/> a scope that names nothing (the grant's "self only"
+             form, which still lands on that user) is judged as the target's own desk.
+            
+             Unlike <see cref="M:ShiftManager.Services.IGrantService.CanUserGrantAsync(System.Int32,System.Int32,ShiftManager.Services.GrantScope)"/> this does NOT require the actor's row to be marked CanGive, so it removes only
+             out-of-reach assignments and leaves every in-reach assignment the pages allowed before. When
+             <paramref name="requireCanGive"/> is set (the assignee will be allowed to pass the grant on) the covering row must itself
+             carry CanGive, so nobody can mint more delegation than they were given.
+             </summary>
+        </member>
+        <member name="M:ShiftManager.Services.IGrantService.PlanAutoGrantsAsync(System.Int32,System.Int32,ShiftManager.Services.GrantScope)">
+            <summary>What <see cref="M:ShiftManager.Services.IGrantService.ApplyAutoGrantsAsync(System.Int32,System.Int32,ShiftManager.Services.GrantScope)"/> would add, remove and update for this user - computed without writing. The
+            back-fill preview and the apply share this one calculation.</summary>
+        </member>
+        <member name="M:ShiftManager.Services.IGrantService.ApplyPlanAsync(System.Int32,ShiftManager.Services.AutoGrantPlan)">
+            <summary>Writes a plan from <see cref="M:ShiftManager.Services.IGrantService.PlanAutoGrantsAsync(System.Int32,System.Int32,ShiftManager.Services.GrantScope)"/> (additions, stale-row removals, flag updates) in one save.</summary>
+        </member>
         <member name="M:ShiftManager.Services.IGrantService.BuildRoleTemplateScopeAsync(System.String,System.Int32,System.Nullable{System.Int32})">
             <summary>Builds the GrantScope for a role template key against a target company's hierarchy.</summary>
         </member>
@@ -20048,6 +20427,30 @@
             Scope for a grant - defines at what level the grant applies.
             </summary>
             <summary>One grant a role template expects a user to hold, already resolved to a concrete scope.</summary>
+        </member>
+        <member name="T:ShiftManager.Services.PlannedGrantAdd">
+            <summary>A grant row the apply would insert.</summary>
+        </member>
+        <member name="M:ShiftManager.Services.PlannedGrantAdd.#ctor(System.Int32,ShiftManager.Services.GrantScope,System.Boolean,System.Boolean,System.String)">
+            <summary>A grant row the apply would insert.</summary>
+        </member>
+        <member name="T:ShiftManager.Services.PlannedGrantRemoval">
+            <summary>A stale grant row of the template the apply would delete.</summary>
+        </member>
+        <member name="M:ShiftManager.Services.PlannedGrantRemoval.#ctor(System.Int32,System.Int32,ShiftManager.Services.GrantScope)">
+            <summary>A stale grant row of the template the apply would delete.</summary>
+        </member>
+        <member name="T:ShiftManager.Services.PlannedGrantFlagChange">
+            <summary>A row the template still expects whose CanOwn/CanGive the apply would bring in line.</summary>
+        </member>
+        <member name="M:ShiftManager.Services.PlannedGrantFlagChange.#ctor(System.Int32,System.Int32,System.Boolean,System.Boolean)">
+            <summary>A row the template still expects whose CanOwn/CanGive the apply would bring in line.</summary>
+        </member>
+        <member name="T:ShiftManager.Services.AutoGrantPlan">
+            <summary>The exact effect of applying a role template to one user.</summary>
+        </member>
+        <member name="M:ShiftManager.Services.AutoGrantPlan.#ctor(System.Collections.Generic.IReadOnlyList{ShiftManager.Services.PlannedGrantAdd},System.Collections.Generic.IReadOnlyList{ShiftManager.Services.PlannedGrantRemoval},System.Collections.Generic.IReadOnlyList{ShiftManager.Services.PlannedGrantFlagChange})">
+            <summary>The exact effect of applying a role template to one user.</summary>
         </member>
         <member name="T:ShiftManager.Services.IGriffinApiLogService">
             <summary>
@@ -20323,6 +20726,10 @@
             <summary>What one rotation sync did: stamped rows removed, rows created, days skipped (a manual HOME row or a real shift/chore
             was already there) and the conflicts among the skipped ones.</summary>
         </member>
+        <member name="M:ShiftManager.Services.IHomeTypeService.AssignUsersAsync(System.Int32,System.Collections.Generic.List{System.Int32})">
+            <summary>Assigns the people to the rotation (only those who work in one of its molecule's desks) and syncs their calendars.
+            Returns the ids it really assigned: the caller names exactly those in its audit row. A missing home type assigns nobody.</summary>
+        </member>
         <member name="M:ShiftManager.Services.IHomeTypeService.SyncUserHomeAsync(System.Int32,System.Int32,System.Nullable{System.DateOnly})">
             <summary>Removes the user's generated HOME rows from <paramref name="fromDate"/> on, then generates the rotation they have NOW
             (none when they have no active rotation of their own molecule). Always tells the open calendars. A user that does not exist
@@ -20330,6 +20737,10 @@
         </member>
         <member name="M:ShiftManager.Services.IHomeTypeService.SyncHomeTypeUsersAsync(System.Int32,System.Int32)">
             <summary>The sync for every active user of the rotation (after its rule, name, active flag or a user's override changed).</summary>
+        </member>
+        <member name="M:ShiftManager.Services.IHomeTypeService.AnnounceHomeTypeChangeAsync(System.Int32)">
+            <summary>Tells the open calendars of the rotation's active people (their own rows and one refresh per desk) WITHOUT touching a row:
+            a rename changes the sub-labels, never the days. Best effort: a broadcast failure never fails the caller.</summary>
         </member>
         <member name="M:ShiftManager.Services.IHomeTypeService.RemoveGeneratedHomeAsync(System.Int32,System.DateOnly)">
             <summary>Deletes the user's generated HOME rows (stamped, still on a HOME shift) from the date on; returns how many. A stamped row
@@ -21596,7 +22007,29 @@
             <summary>The companies assigned to a tab (empty = no restriction).</summary>
         </member>
         <member name="M:ShiftManager.Services.IShiftTabService.GetShiftTypeIdsForTabAsync(System.Int32)">
-            <summary>The shift types assigned to a tab (empty = no restriction).</summary>
+            <summary>The shift types ticked directly on a tab: the EXPLICIT picks only, not what the tab shows (a ticked category adds its shift
+            types; see <see cref="M:ShiftManager.Services.ShiftCalendarQueries.TabShowsShiftType(System.Boolean,System.Collections.Generic.IReadOnlySet{System.Int32},System.Collections.Generic.IReadOnlySet{System.Int32},System.Int32,System.Nullable{System.Int32})"/>). Empty with no ticked category = no restriction.</summary>
+        </member>
+        <member name="M:ShiftManager.Services.IShiftTabService.SetCategoriesForTabAsync(System.Int32,System.Collections.Generic.IReadOnlyCollection{System.Int32})">
+            <summary>Replaces the tab's category set: the shift categories whose shift types the tab shows (view only, never eligibility).
+            Rejects (returns false, no change) if ANY id is not an active category of the tab's molecule (IDOR guard).
+            Empty (with no shift-type picks) = no restriction.</summary>
+        </member>
+        <member name="M:ShiftManager.Services.IShiftTabService.GetCategoryIdsForTabAsync(System.Int32)">
+            <summary>The categories ticked on a tab.</summary>
+        </member>
+        <member name="M:ShiftManager.Services.IShiftTabService.GetOwnCategoriesForTabAsync(System.Int32)">
+            <summary>The tab's OWN categories (not shared with other tabs), in strip order, each with the shift types put in it. A view grouping
+            only: its members are also explicit picks of the tab (<see cref="M:ShiftManager.Services.IShiftTabService.GetShiftTypeIdsForTabAsync(System.Int32)"/>), so the tab's shift-type set is unchanged.</summary>
+        </member>
+        <member name="M:ShiftManager.Services.IShiftTabService.SetOwnCategoriesAsync(System.Int32,System.Collections.Generic.IReadOnlyList{ShiftManager.Services.TabOwnCategoryInput})">
+            <summary>
+            Replaces the tab's own categories with <paramref name="categories"/> (list order = display order). Id 0 = a new category. Every member must
+            already be a shift-type pick of the tab (call <see cref="M:ShiftManager.Services.IShiftTabService.SetShiftTypesForTabAsync(System.Int32,System.Collections.Generic.IReadOnlyCollection{System.Int32})"/> first), a shift type is in at most one own category, names are
+            1..<see cref="F:ShiftManager.Models.ShiftTabGroup.MaxNameLength"/> characters and unique within the tab (case-insensitive), at most <see cref="F:ShiftManager.Models.ShiftTabGroup.MaxPerTab"/>
+            categories. Returns false and changes NOTHING when any rule fails or an Id is not one of the tab's. A category left out is deleted; its
+            shift types stay on the tab, ungrouped. Announces <c>Updated</c>.
+            </summary>
         </member>
         <member name="M:ShiftManager.Services.IShiftTabService.AnnounceTabChangedAsync(System.Int32,System.String)">
             <summary>FX-2 round 3: tells the open Shifts calendar of this tab that its tab strip changed. The writers above stay silent while a
@@ -21605,9 +22038,10 @@
         <member name="M:ShiftManager.Services.IShiftTabService.GetShiftTypeTabMapAsync(System.Int32,System.Nullable{System.Int32})">
             <summary>
             shiftTypeId → the set of tab ids whose EFFECTIVE shift-type set contains it, for one (molecule,
-            jobtype). A tab with an explicit selection contributes those ids; a tab with NO selection expands
-            to every molecule+jobtype shift type ("empty = all"); HOME/OFFLINE + null-jobtype shared shift
-            types map to EVERY tab (PF7 — never ghosted / never hidden). Powers by-user cross-over + ghosting.
+            jobtype), by <see cref="M:ShiftManager.Services.ShiftCalendarQueries.TabShowsShiftType(System.Boolean,System.Collections.Generic.IReadOnlySet{System.Int32},System.Collections.Generic.IReadOnlySet{System.Int32},System.Int32,System.Nullable{System.Int32})"/>: a tab shows its explicit picks plus every shift type of its
+            ticked categories; a tab that ticks NO shift type and NO category expands to every molecule+jobtype shift type ("empty =
+            all"); HOME/OFFLINE + null-jobtype shared shift types map to EVERY tab (PF7 — never ghosted / never hidden). Powers by-user
+            cross-over + ghosting.
             </summary>
         </member>
         <member name="M:ShiftManager.Services.IShiftTabService.GetInTabUserIdsAsync(System.Nullable{System.Int32},System.Collections.Generic.IReadOnlyCollection{System.Int32})">
@@ -21622,6 +22056,18 @@
         </member>
         <member name="M:ShiftManager.Services.IShiftTabService.SetLastTabAsync(System.Int32,System.Int32,System.Nullable{System.Int32},System.Nullable{System.Int32})">
             <summary>Upserts the user's remembered tab for a (molecule, jobtype) (null = explicit "All").</summary>
+        </member>
+        <member name="T:ShiftManager.Services.TabOwnCategory">
+            <summary>A tab's own category as the calendar and the Tabs page read it.</summary>
+        </member>
+        <member name="M:ShiftManager.Services.TabOwnCategory.#ctor(System.Int32,System.String,System.String,System.Int32,System.Collections.Generic.IReadOnlyList{System.Int32})">
+            <summary>A tab's own category as the calendar and the Tabs page read it.</summary>
+        </member>
+        <member name="T:ShiftManager.Services.TabOwnCategoryInput">
+            <summary>One own category as the Tabs page posts it: <c>Id</c> 0 = new; <c>Color</c> is sanitised by the service (strict #RRGGBB or none).</summary>
+        </member>
+        <member name="M:ShiftManager.Services.TabOwnCategoryInput.#ctor(System.Int32,System.String,System.String,System.Collections.Generic.IReadOnlyCollection{System.Int32})">
+            <summary>One own category as the Tabs page posts it: <c>Id</c> 0 = new; <c>Color</c> is sanitised by the service (strict #RRGGBB or none).</summary>
         </member>
         <member name="T:ShiftManager.Services.IShiftTypeEditPolicy">
             <summary>
@@ -24285,6 +24731,25 @@
         <member name="M:ShiftManager.Services.RoleRankGuard.CanAssignTemplateAsync(ShiftManager.Data.AppDbContext,ShiftManager.Services.IGrantService,System.Int32,System.Int32)">
             <summary>True when the actor may assign the role template <paramref name="roleTemplateId"/>.</summary>
         </member>
+        <member name="M:ShiftManager.Services.RoleRankGuard.CanAssignRoleTemplateAsync(ShiftManager.Data.AppDbContext,ShiftManager.Services.IGrantService,ShiftManager.Services.IDirectorService,System.Int32,ShiftManager.Models.RoleTemplate)">
+             <summary>
+             The complete "may I hand this role template to someone?" rule: the actor's role-TYPE authority
+             (<see cref="M:ShiftManager.Services.IDirectorService.CanAssignRoleAsync(ShiftManager.Models.Support.UserRole)"/> on the template's derived role) AND the rank rule
+             (<see cref="M:ShiftManager.Services.RoleRankGuard.CanAssignTemplateAsync(ShiftManager.Data.AppDbContext,ShiftManager.Services.IGrantService,System.Int32,System.Int32)"/>: never more senior than yourself).
+            
+             This is the exact pair the role-change handler, Edit Profile and Roles/Assign already enforce. Every other path that
+             hands out a template (create user, join approval, membership add/update, bulk import) calls THIS, so there is one rule,
+             not a new one: it removes nothing a role-change would not already refuse.
+             <paramref name="directorService"/> answers for the signed-in user, so <paramref name="actorUserId"/> must be that user.
+             </summary>
+        </member>
+        <member name="M:ShiftManager.Services.RoleRankGuard.FilterAssignableAsync(ShiftManager.Data.AppDbContext,ShiftManager.Services.IGrantService,ShiftManager.Services.IDirectorService,System.Int32,System.Collections.Generic.IEnumerable{ShiftManager.Models.RoleTemplate})">
+            <summary>
+            The templates of <paramref name="templates"/> that <see cref="M:ShiftManager.Services.RoleRankGuard.CanAssignRoleTemplateAsync(ShiftManager.Data.AppDbContext,ShiftManager.Services.IGrantService,ShiftManager.Services.IDirectorService,System.Int32,ShiftManager.Models.RoleTemplate)"/> would accept for this actor,
+            with the actor's AdminAccess and rank resolved ONCE (for the dropdowns, so a user is only offered what the server will
+            accept). Same decision as calling <see cref="M:ShiftManager.Services.RoleRankGuard.CanAssignRoleTemplateAsync(ShiftManager.Data.AppDbContext,ShiftManager.Services.IGrantService,ShiftManager.Services.IDirectorService,System.Int32,ShiftManager.Models.RoleTemplate)"/> per template; a test pins that.
+            </summary>
+        </member>
         <member name="M:ShiftManager.Services.RoleRankGuard.GetUserRankAsync(ShiftManager.Data.AppDbContext,System.Int32)">
             <summary>
             The user's rank. Falls back to the template their <see cref="P:ShiftManager.Models.AppUser.Role"/> maps to when
@@ -24672,6 +25137,20 @@
             <param name="calendarJobTypeId">The calendar's job type; null for a Tech calendar.</param>
             <param name="typeJobTypeId">The shift type's job type; null when shared.</param>
             <param name="key">The shift type's key.</param>
+        </member>
+        <member name="M:ShiftManager.Services.ShiftCalendarQueries.TabShowsShiftType(System.Boolean,System.Collections.Generic.IReadOnlySet{System.Int32},System.Collections.Generic.IReadOnlySet{System.Int32},System.Int32,System.Nullable{System.Int32})">
+            <summary>
+            THE rule for what a tab shows, kept once so the grid, the note validator, the Tabs page and its warnings cannot drift. A tab is
+            "restricted" when it ticks at least one shift type or one category; a tab that ticks nothing shows every shift type. A restricted
+            tab shows the shift types ticked directly, every shift type whose category is ticked (so a type added to the category later
+            appears too) and the rows that render on every tab. Restricted-ness comes from what is TICKED, never from what it resolves to:
+            a tab that ticks only a category with no shift types shows just the every-tab rows, it does not flip to "all".
+            </summary>
+            <param name="alwaysOnEveryTab"><see cref="M:ShiftManager.Services.ShiftCalendarQueries.IsOnEveryTab(System.Nullable{System.Int32},System.Nullable{System.Int32},System.String)"/> for the shift type.</param>
+            <param name="explicitIds">The tab's directly ticked shift types (<see cref="M:ShiftManager.Services.IShiftTabService.GetShiftTypeIdsForTabAsync(System.Int32)"/>).</param>
+            <param name="categoryIds">The tab's ticked categories (<see cref="M:ShiftManager.Services.IShiftTabService.GetCategoryIdsForTabAsync(System.Int32)"/>).</param>
+            <param name="shiftTypeId">The shift type asked about.</param>
+            <param name="shiftTypeCategoryId">The shift type's category, null when it has none.</param>
         </member>
         <member name="M:ShiftManager.Services.ShiftCalendarQueries.PullsOntoTab(System.Nullable{System.Int32},System.Nullable{System.Int32},System.String)">
             <summary>

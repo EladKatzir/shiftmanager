@@ -76,8 +76,8 @@ FILES IN THIS FOLDER:
    he-IL/                       â† Hebrew language resources
 
 ðŸ“¦ Runtime & Dependencies:
-   565 files                    â† .NET runtime + all dependencies
-   Total size: 178 MB
+   566 files                    â† .NET runtime + all dependencies
+   Total size: 179 MB
 
 ================================================================================
 DEFAULT CREDENTIALS:
@@ -111,7 +111,7 @@ DEPLOYMENT CONFIDENCE: 99.9%
 ================================================================================
 
 âœ… Complete self-contained package verified
-âœ… All 565 dependencies included
+âœ… All 566 dependencies included
 âœ… SQLite database library present
 âœ… All runtime files included
 âœ… Configuration files ready
@@ -232,9 +232,9 @@ All dependencies are included. No internet connection required.
 
 Questions? See DEPLOYMENT_GUIDE.txt for comprehensive documentation.
 
-Version: v6.3.1
-Package Date: 2026-12-18
-Package Size: 178 MB
+Version: v6.4.0
+Package Date: 2026-12-20
+Package Size: 179 MB
 Deployment Type: Self-Contained
 
 ================================================================================
