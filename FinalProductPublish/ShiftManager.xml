@@ -4019,6 +4019,18 @@
         <member name="M:ShiftManager.Migrations.AddShiftTabOwnCategories.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
             <inheritdoc />
         </member>
+        <member name="T:ShiftManager.Migrations.AddJoinRequestCertifications">
+            <inheritdoc />
+        </member>
+        <member name="M:ShiftManager.Migrations.AddJoinRequestCertifications.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:ShiftManager.Migrations.AddJoinRequestCertifications.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:ShiftManager.Migrations.AddJoinRequestCertifications.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
         <member name="T:ShiftManager.Migrations.CalendarDayNoteJobTypeFanOutSql">
              <summary>
              Data backfill for moving day notes from one-per-(molecule, day) to one-per-CALENDAR, where a
@@ -8169,6 +8181,12 @@
             Null for requests created before this field was added.
             </summary>
         </member>
+        <member name="P:ShiftManager.Models.UserJoinRequest.Certifications">
+            <summary>
+            The optional certifications the applicant typed on the access request form, already in the stored shape of
+            <see cref="P:ShiftManager.Models.AppUser.Certifications"/> (a JSON array of strings); null when left empty. Copied to the new user on approval.
+            </summary>
+        </member>
         <member name="T:ShiftManager.Models.UserMonitoredShift">
             <summary>
             A single user's personal selection of shift types to monitor on the "Who is on Shift" home dashboard.
@@ -8989,6 +9007,9 @@
         <member name="P:ShiftManager.Pages.Admin.UsersModel.UserSearch">
             <summary>Free-text search over the users this admin may already see. Applied server-side, before pagination, because the page renders only
             <see cref="P:ShiftManager.Pages.Admin.UsersModel.PageSize"/> rows: a client-only filter can never find a person who sits on another page.</summary>
+        </member>
+        <member name="P:ShiftManager.Pages.Admin.UsersModel.NewCertifications">
+            <summary>Optional free text ("Pilot, Medic"): the certifications the calendar chip shows. Stored as the profile editor stores it.</summary>
         </member>
         <member name="P:ShiftManager.Pages.Admin.UsersModel.CreateUserCompanies">
             <summary>
@@ -10389,6 +10410,9 @@
             surface all the way down. Returns a single composite message and stack.
             </summary>
         </member>
+        <member name="P:ShiftManager.Pages.Auth.GriffinSignupModel.Certifications">
+            <summary>Optional free text ("Pilot, Medic"): the certifications the calendar chip shows once the request is approved.</summary>
+        </member>
         <member name="P:ShiftManager.Pages.Auth.LoginModel.HideRegularLogin">
             <summary>
             When true, the email+password form, the divider, and the secondary
@@ -10442,6 +10466,9 @@
              anything else, which would otherwise fail sign-in outright for a user with a stale or
              corrupted value.
              </summary>
+        </member>
+        <member name="P:ShiftManager.Pages.Auth.SignupModel.Certifications">
+            <summary>Optional free text ("Pilot, Medic"): the certifications the calendar chip shows once the request is approved.</summary>
         </member>
         <member name="T:ShiftManager.Pages.Calendar.ChoresModel">
             <summary>
@@ -11423,6 +11450,9 @@
         <member name="F:ShiftManager.Pages.My.NotificationCenterModel.MutableCategories">
             <summary>Categories exposed in the mute UI (security/account/system are intentionally excluded).</summary>
         </member>
+        <member name="P:ShiftManager.Pages.My.RequestsModel.SwapRequestsHidden">
+            <summary>True while the global FF_HIDE_SHIFT_SWAP_REQUESTS flag is ON (the default): the page shows no shift swap form or history.</summary>
+        </member>
         <member name="P:ShiftManager.Pages.My.RequestsModel.TimeOffRequestForm.Label">
             <summary>Free-text location for a "Day at [X]" request (Type == DayAt). Issue 4.</summary>
         </member>
@@ -12212,6 +12242,9 @@
             Handles the data-cleanup POST. Deletes telemetry older than
             <paramref name="retentionDays"/> days and reports what was removed.
             </summary>
+        </member>
+        <member name="P:ShiftManager.Pages.Requests.IndexModel.SwapRequestsHidden">
+            <summary>True while the global FF_HIDE_SHIFT_SWAP_REQUESTS flag is ON (the default): the page shows no Pending Swaps tab.</summary>
         </member>
         <member name="P:ShiftManager.Pages.Requests.IndexModel.IsManager">
             <summary>
@@ -25275,6 +25308,19 @@
              <c>Error_ShiftProgramService_*</c>.
              </summary>
         </member>
+        <member name="T:ShiftManager.Services.ShiftSwapVisibility">
+            <summary>
+            The one answer to "are shift swap requests hidden right now?". They are hidden for every user while the global
+            <see cref="F:ShiftManager.Data.SeedData.FeatureFlagSeed.Flags.HideShiftSwapRequests"/> flag is ON (it is seeded ON); the Owner switches it OFF to bring the feature back.
+            Company and user override rows are ignored on purpose: the whole site shows or hides the feature together.
+            </summary>
+        </member>
+        <member name="T:ShiftManager.Services.HiddenWhenShiftSwapsHiddenAttribute">
+            <summary>
+            Page-level gate for a page that exists only for shift swaps: while swaps are hidden, every handler on the page (GET and POST) answers
+            404, so the address is as good as gone and a saved link or a hand-made POST cannot reach the feature.
+            </summary>
+        </member>
         <member name="M:ShiftManager.Services.ShiftTabService.AnnounceAsync(System.Int32,System.Nullable{System.Int32},System.Int32,System.String)">
             <summary>FX-2 round 2: tells the peers that have this tab's Shifts calendar open (that calendar's own group, never another) that
             its tab strip changed. After the commit, best effort (the broadcaster never throws); a service built without one stays silent.
@@ -25742,6 +25788,16 @@
             <summary>
             Reads <see cref="P:ShiftManager.Models.AppUser.Certifications"/>, which holds either a JSON array of strings (the profile editor) or a legacy comma list.
             Never throws and never returns a fragment of broken JSON: a value it cannot read as a list is "no qualifications".
+            </summary>
+        </member>
+        <member name="F:ShiftManager.Services.QualificationsParser.MaxTypedLength">
+            <summary>The longest text a form accepts for the field (the profile editors use the same limit).</summary>
+        </member>
+        <member name="M:ShiftManager.Services.QualificationsParser.ToStoredValue(System.String)">
+            <summary>
+            The free text a person types on a form ("Pilot, Medic") in the shape the profile editor stores: a JSON array of the trimmed,
+            de-duplicated items, or null when nothing is left (an empty optional field stores nothing, not "[]").
+            It goes through <see cref="M:ShiftManager.Services.QualificationsParser.Parse(System.String)"/>, so what is stored is exactly what the calendar chip reads back.
             </summary>
         </member>
         <member name="T:ShiftManager.Services.UserRowExtrasBuilder">

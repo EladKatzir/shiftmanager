@@ -232,8 +232,8 @@ All dependencies are included. No internet connection required.
 
 Questions? See DEPLOYMENT_GUIDE.txt for comprehensive documentation.
 
-Version: v6.4.0
-Package Date: 2026-12-20
+Version: v6.4.1
+Package Date: 2026-12-21
 Package Size: 179 MB
 Deployment Type: Self-Contained
 

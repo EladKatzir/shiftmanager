@@ -1,6 +1,6 @@
 ﻿================================================================================
                     DEPLOYMENT VERIFICATION CHECKLIST
-                           Version 6.4.0
+                           Version 6.4.1
 ================================================================================
 
 This checklist confirms that the ProjectPublish package has been verified
@@ -10,9 +10,9 @@ and is ready for deployment to your air-gapped Windows Server 2022 environment.
 BUILD INFORMATION
 ================================================================================
 
-Version:        v6.4.0
-Build Date:     2026-12-20 18:37:02 UTC
-Git Commit:     211f9a9
+Version:        v6.4.1
+Build Date:     2026-12-21 01:28:19 UTC
+Git Commit:     4e285f8
 Git Branch:     notes-excel
 
 Package Stats:
@@ -179,12 +179,12 @@ This ProjectPublish package has been:
    âœ… Tested automatically
    âœ… Verified for completeness
    âœ… Documented comprehensively
-   âœ… Tagged in git (v6.4.0)
+   âœ… Tagged in git (v6.4.1)
 
 Package is READY FOR PRODUCTION DEPLOYMENT.
 
 Verified by: ShiftManager Automated Release Builder v1.0.0
-Date: 2026-12-20 18:37:02 UTC
-Git Commit: 211f9a9
+Date: 2026-12-21 01:28:19 UTC
+Git Commit: 4e285f8
 
 ================================================================================

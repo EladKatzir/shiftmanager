@@ -1,14 +1,14 @@
 ﻿================================================================================
                   SHIFTMANAGER DEPLOYMENT GUIDE
-                        Version 6.4.0
+                        Version 6.4.1
 ================================================================================
 
 Complete deployment manual for ShiftManager in air-gapped Windows Server 2022
 environments. This guide covers all deployment scenarios from quick testing
 to production Windows Service setup.
 
-Version:        6.4.0
-Release Date:   2026-12-20
+Version:        6.4.1
+Release Date:   2026-12-21
 Package Size:   179 MB
 Target OS:      Windows Server 2022 / Windows 10+ (64-bit)
 
@@ -140,7 +140,7 @@ SECTION 4.1: CONSOLE APPLICATION DEPLOYMENT
 For production use without Windows Service:
 
 Step 1: Extract Package
-  1. Copy ShiftManager-v6.4.0-win-x64.zip to target server
+  1. Copy ShiftManager-v6.4.1-win-x64.zip to target server
   2. Extract to installation folder (e.g., C:\ShiftManager)
   3. Verify 566 files extracted
 
@@ -646,12 +646,12 @@ Included Documentation:
 VERSION INFORMATION
 ================================================================================
 
-Guide Version:    6.4.0
-Release Date:     2026-12-20
+Guide Version:    6.4.1
+Release Date:     2026-12-21
 Package Size:     179 MB
-Git Commit:       211f9a9
+Git Commit:       4e285f8
 
-This guide covers deployment for ShiftManager v6.4.0.
+This guide covers deployment for ShiftManager v6.4.1.
 
 ================================================================================
 END OF DEPLOYMENT GUIDE

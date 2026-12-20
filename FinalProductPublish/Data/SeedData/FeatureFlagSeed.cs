@@ -144,6 +144,10 @@ public static class FeatureFlagSeed
             // IAuditCaptureSwitch (a background refresher reads the global row at start and every 30 s; never inside a save). A missing row
             // counts as ON, and seeding inserts only missing names, so a row the owner switched OFF stays OFF.
             F(Flags.AuditChangeCapture, "Records every saved change to important data in the audit log automatically (who, what, before/after). Off = only the hand-written audit rows. Read globally: company and user override rows are ignored, only the global row counts. Kill switch if saving ever gets slow; takes effect within a minute.", now),
+
+            // Shift swap requests are hidden from everyone. Seeded ON so an existing site gets it on its next start (seeding inserts only missing names,
+            // so a row the owner has switched OFF stays OFF). Hides the screens only; the REST API keeps its own FF_API_SWAPREQUESTS_* flags.
+            F(Flags.HideShiftSwapRequests, "Hides the shift swap request feature from every user: the swap form and history on My Requests, the Pending Swaps tab and counters for approvers, the Propose Swap page and the swap help entry. ON = hidden (default). OFF = the feature is back. Read globally; a change shows within a minute.", now),
         };
     }
 
@@ -284,5 +288,8 @@ public static class FeatureFlagSeed
 
         // PT-26: automatic audit capture of saved changes (global switch, seeded ON; read via IAuditCaptureSwitch).
         public const string AuditChangeCapture = "FF_AUDIT_CHANGE_CAPTURE";
+
+        // Shift swap requests are hidden from every user while this is ON (seeded ON); switch it OFF in Owner > Feature Flags to bring the feature back.
+        public const string HideShiftSwapRequests = "FF_HIDE_SHIFT_SWAP_REQUESTS";
     }
 }
