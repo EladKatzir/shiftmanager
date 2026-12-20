@@ -39,6 +39,8 @@ public sealed class AuditCoverageOrgStructureTests : IDisposable
         _kit.Db.ChangeTracker.Clear();
         _kit.Double<IGrantService>().Setup(g => g.HasGrantWithScopeAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<int?>(),
             It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<int?>())).ReturnsAsync(true);
+        // The desk pages now require the grant over the desk (or administrator); this test is about the audit rows, so the actor is an administrator.
+        _kit.Double<IGrantService>().Setup(g => g.HasGrantAsync(It.IsAny<int>(), "AdminAccess")).ReturnsAsync(true);
     }
 
     public void Dispose() => _kit.Dispose();

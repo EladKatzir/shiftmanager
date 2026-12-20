@@ -30,19 +30,8 @@ public sealed class GrantBackfillService : IGrantBackfillService
         var users = await LoadEligibleUsersAsync(roleTemplateId);
         report.UsersScanned = users.Count;
 
-        // Build a map: templateId -> distinct AutoGrant GrantTypeId set.
-        // NOTE: materialized client-side — SQLite rejects GroupBy with nested Select.ToList projection (SQL APPLY).
         var templateIds = users.Where(u => u.RoleTemplateId.HasValue)
                                .Select(u => u.RoleTemplateId!.Value).Distinct().ToList();
-        var rawTemplateGrants = await _db.RoleTemplateGrants
-            .Where(rtg => templateIds.Contains(rtg.RoleTemplateId))
-            .Select(rtg => new { rtg.RoleTemplateId, rtg.GrantTypeId })
-            .ToListAsync();
-        var templateGrants = rawTemplateGrants
-            .GroupBy(x => x.RoleTemplateId)
-            .ToDictionary(g => g.Key, g => g.Select(x => x.GrantTypeId).Distinct().ToList());
-
-        // Map template Id -> Key (for the report)
         var templateKeys = await _db.RoleTemplates
             .Where(rt => templateIds.Contains(rt.Id))
             .ToDictionaryAsync(rt => rt.Id, rt => rt.Key);
@@ -51,39 +40,30 @@ public sealed class GrantBackfillService : IGrantBackfillService
         var grantKeyMap = await _db.GrantTypes
             .ToDictionaryAsync(gt => gt.Id, gt => gt.Key);
 
+        string KeyOf(int id) => grantKeyMap.GetValueOrDefault(id, $"#{id}");
+
         foreach (var u in users)
         {
             var tId = u.RoleTemplateId!.Value;
-            if (!templateGrants.TryGetValue(tId, out var expectedTypeIds)) continue;
 
-            var userGrants = await _db.Grants
+            // The plan is the very calculation Execute writes from, so this dry run can never promise something
+            // Execute does not do (or hide a removal it would make - the earlier preview never mentioned stale rows).
+            var plan = await _grantService.PlanAutoGrantsAsync(u.Id, tId, await BuildRoleScopeAsync(u));
+            if (plan.IsEmpty) continue;
+
+            var heldTypeIds = await _db.Grants
                 .IgnoreQueryFilters()
                 .Where(g => g.UserId == u.Id)
-                .Select(g => new { g.GrantTypeId, g.ProjectId, g.AreaId, g.MoleculeId, g.DepartmentId, g.CompanyId, g.JobTypeId })
+                .Select(g => g.GrantTypeId)
+                .Distinct()
                 .ToListAsync();
 
-            var userGrantTypeIds = userGrants.Select(g => g.GrantTypeId).Distinct().ToList();
-            var missingIds = expectedTypeIds.Except(userGrantTypeIds).ToList();
-
-            // Grants the user HOLDS but not at the scope their template now declares. Comparing grant
-            // types alone hid these, so a scope-mode change reported "0 users missing" and looked like
-            // it had not applied. Resolved through the same calculation Execute writes from.
-            var expectedGrants = await _grantService.GetExpectedAutoGrantsAsync(tId, await BuildRoleScopeAsync(u));
-            var mismatchedIds = expectedGrants
-                .Where(e => userGrantTypeIds.Contains(e.GrantTypeId))
-                .Where(e => !userGrants.Any(g =>
-                    g.GrantTypeId == e.GrantTypeId &&
-                    g.ProjectId == e.EffectiveScope.ProjectId &&
-                    g.AreaId == e.EffectiveScope.AreaId &&
-                    g.MoleculeId == e.EffectiveScope.MoleculeId &&
-                    g.DepartmentId == e.EffectiveScope.DepartmentId &&
-                    g.CompanyId == e.EffectiveScope.CompanyId &&
-                    g.JobTypeId == e.EffectiveScope.JobTypeId))
-                .Select(e => e.GrantTypeId)
-                .Distinct()
-                .ToList();
-
-            if (missingIds.Count == 0 && mismatchedIds.Count == 0) continue;
+            // A grant type the user has no row of at all is MISSING; one they hold at another scope is a SCOPE MISMATCH
+            // (the template moved it - e.g. company rows after the template went molecule-wide).
+            var missingIds = plan.ToAdd.Select(a => a.GrantTypeId).Distinct().Where(id => !heldTypeIds.Contains(id)).ToList();
+            var mismatchedIds = plan.ToAdd.Select(a => a.GrantTypeId).Distinct().Where(id => heldTypeIds.Contains(id)).ToList();
+            var removedIds = plan.ToRemove.Select(r => r.GrantTypeId).Distinct().ToList();
+            var flagIds = plan.ToUpdate.Select(x => x.GrantTypeId).Distinct().ToList();
 
             if (missingIds.Count > 0)
             {
@@ -95,6 +75,16 @@ public sealed class GrantBackfillService : IGrantBackfillService
                 report.UsersWithScopeMismatch++;
                 report.TotalScopeMismatchRows += mismatchedIds.Count;
             }
+            if (plan.ToRemove.Count > 0)
+            {
+                report.UsersWithRowsToRemove++;
+                report.TotalRowsToRemove += plan.ToRemove.Count;
+            }
+            if (plan.ToUpdate.Count > 0)
+            {
+                report.UsersWithFlagChanges++;
+                report.TotalFlagChanges += plan.ToUpdate.Count;
+            }
 
             report.Entries.Add(new BackfillReportEntry
             {
@@ -104,15 +94,13 @@ public sealed class GrantBackfillService : IGrantBackfillService
                 RoleTemplateId = tId,
                 RoleTemplateKey = templateKeys.GetValueOrDefault(tId, string.Empty),
                 MissingGrantCount = missingIds.Count,
-                MissingGrantKeys = missingIds
-                    .Select(id => grantKeyMap.GetValueOrDefault(id, $"#{id}"))
-                    .OrderBy(k => k)
-                    .ToList(),
+                MissingGrantKeys = missingIds.Select(KeyOf).OrderBy(k => k).ToList(),
                 ScopeMismatchCount = mismatchedIds.Count,
-                ScopeMismatchGrantKeys = mismatchedIds
-                    .Select(id => grantKeyMap.GetValueOrDefault(id, $"#{id}"))
-                    .OrderBy(k => k)
-                    .ToList(),
+                ScopeMismatchGrantKeys = mismatchedIds.Select(KeyOf).OrderBy(k => k).ToList(),
+                RowsToRemoveCount = plan.ToRemove.Count,
+                RowsToRemoveGrantKeys = removedIds.Select(KeyOf).OrderBy(k => k).ToList(),
+                FlagChangeCount = plan.ToUpdate.Count,
+                FlagChangeGrantKeys = flagIds.Select(KeyOf).OrderBy(k => k).ToList(),
             });
         }
 
@@ -194,25 +182,19 @@ public sealed class GrantBackfillService : IGrantBackfillService
         {
             try
             {
-                // Identity-based diff, not a row COUNT. A re-scope removes one row and adds another,
-                // so "rows after minus rows before" reported a real change as zero.
-                var beforeIds = await _db.Grants.IgnoreQueryFilters()
-                    .Where(g => g.UserId == u.Id).Select(g => g.Id).ToListAsync();
-
                 var roleScope = await BuildRoleScopeAsync(u);
 
-                await _grantService.ApplyAutoGrantsAsync(u.Id, u.RoleTemplateId!.Value, roleScope);
+                // Plan once, write exactly that, and report exactly that. A re-scope removes one row and adds another, so
+                // a row COUNT (after minus before) reported a real change as zero; the plan lists each kind of change.
+                var plan = await _grantService.PlanAutoGrantsAsync(u.Id, u.RoleTemplateId!.Value, roleScope);
+                await _grantService.ApplyPlanAsync(u.Id, plan);
 
-                var afterIds = await _db.Grants.IgnoreQueryFilters()
-                    .Where(g => g.UserId == u.Id).Select(g => g.Id).ToListAsync();
-
-                var inserted = afterIds.Except(beforeIds).Count();
-                var removed = beforeIds.Except(afterIds).Count();
-                if (inserted > 0 || removed > 0)
+                if (!plan.IsEmpty)
                 {
                     result.UsersUpdated++;
-                    result.TotalGrantsInserted += inserted;
-                    result.TotalGrantsRemoved += removed;
+                    result.TotalGrantsInserted += plan.ToAdd.Count;
+                    result.TotalGrantsRemoved += plan.ToRemove.Count;
+                    result.TotalGrantsUpdated += plan.ToUpdate.Count;
                 }
             }
             catch (Exception ex)

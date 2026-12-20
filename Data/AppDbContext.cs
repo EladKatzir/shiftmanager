@@ -181,6 +181,7 @@ public class AppDbContext : DbContext
     public DbSet<Grant> Grants => Set<Grant>();
     public DbSet<RoleTemplate> RoleTemplates => Set<RoleTemplate>();
     public DbSet<RoleTemplateGrant> RoleTemplateGrants => Set<RoleTemplateGrant>();
+    public DbSet<RoleTemplateGrantExclusion> RoleTemplateGrantExclusions => Set<RoleTemplateGrantExclusion>();
     public DbSet<UserRoleAssignment> UserRoleAssignments => Set<UserRoleAssignment>();
     public DbSet<RoleTemplateJobTypeLabel> RoleTemplateJobTypeLabels => Set<RoleTemplateJobTypeLabel>();
 
@@ -1992,6 +1993,15 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<RoleTemplateGrant>()
             .HasIndex(rtg => new { rtg.RoleTemplateId, rtg.GrantTypeId, rtg.TargetJobTypeId })
             .IsUnique();
+
+        // Shipped grants the Owner removed on purpose: the boot seeding must not put them back (H7).
+        modelBuilder.Entity<RoleTemplateGrantExclusion>()
+            .HasIndex(e => new { e.RoleTemplateId, e.GrantTypeId, e.TargetJobTypeId })
+            .IsUnique();
+        modelBuilder.Entity<RoleTemplateGrantExclusion>()
+            .HasOne<RoleTemplate>().WithMany().HasForeignKey(e => e.RoleTemplateId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<RoleTemplateGrantExclusion>()
+            .HasOne<GrantType>().WithMany().HasForeignKey(e => e.GrantTypeId).OnDelete(DeleteBehavior.Cascade);
 
         // AppUser → RoleTemplate relationship
         modelBuilder.Entity<AppUser>()

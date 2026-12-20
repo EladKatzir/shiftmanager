@@ -9070,7 +9070,7 @@ Are you absolutely sure you want to delete this user?</value>
     <value>Manager Home Access</value>
   </data>
   <data name="Grant_ManagerHomeAccess_Desc" xml:space="preserve">
-    <value>Access the manager home dashboard</value>
+    <value>Opens the manager area: Admin → Users, Approvals, Blueprints, Programs, the audit log and the manager home. Without it a person cannot open those pages, whatever other grants they hold; it also limits which roles they can hand out.</value>
   </data>
   <data name="Grant_ViewCompanyCalendar" xml:space="preserve">
     <value>View Company Calendar</value>
@@ -15857,7 +15857,7 @@ Are you absolutely sure you want to delete this user?</value>
   <data name="Grants_BackfillReportGrants" xml:space="preserve"><value>grant rows</value></data>
   <data name="Grants_BackfillReportDetails" xml:space="preserve"><value>Show affected users</value></data>
   <data name="Grants_BackfillExecute" xml:space="preserve"><value>Back-fill now</value></data>
-  <data name="Grants_BackfillConfirm" xml:space="preserve"><value>Apply missing AutoGrants to every user on the selected template(s)? This action is logged but cannot be selectively undone.</value></data>
+  <data name="Grants_BackfillConfirm" xml:space="preserve"><value>Apply "{0}" to everyone who holds it? This ADDS missing grants, RE-SCOPES grants held at another scope and REMOVES grants the role no longer expects. Run the dry-run first.</value></data>
   <data name="Grants_SurplusReportUsersWith" xml:space="preserve"><value>users with</value></data>
   <data name="ThemePicker_Title" xml:space="preserve"><value>Appearance</value></data>
   <data name="ThemePicker_Close" xml:space="preserve"><value>Close</value></data>
@@ -19132,5 +19132,482 @@ Are you absolutely sure you want to delete this user?</value>
   </data>
   <data name="AuditEntity_Multiple" xml:space="preserve">
     <value>Multiple Types</value>
+  </data>
+  <data name="Error_GrantScopeOutsideYourReach" xml:space="preserve">
+    <value>You can only give this permission within the part of the organization where you hold it yourself.</value>
+  </data>
+  <data name="Error_CannotGrantRightToGive" xml:space="preserve">
+    <value>You can only let someone pass this permission on if you are allowed to pass it on yourself.</value>
+  </data>
+  <data name="Error_RoleScopeOutsideYourReach" xml:space="preserve">
+    <value>You can only assign a role within the part of the organization you are responsible for.</value>
+  </data>
+  <data name="Error_CannotAssignSeniorRole" xml:space="preserve">
+    <value>You can only give a role at or below your own level.</value>
+  </data>
+  <data name="Grant_ViewShifts" xml:space="preserve">
+    <value>View shifts</value>
+  </data>
+  <data name="Grant_ViewShifts_Desc" xml:space="preserve">
+    <value>See the shift calendars (day, week, month, table and team views) in the part of the organization where you hold it.</value>
+  </data>
+  <data name="Grant_ViewAllShifts" xml:space="preserve">
+    <value>View all shifts</value>
+  </data>
+  <data name="Grant_ViewAllShifts_Desc" xml:space="preserve">
+    <value>On the team calendar, see the shifts of every desk and not only your own.</value>
+  </data>
+  <data name="Grant_EditShiftPrograms" xml:space="preserve">
+    <value>Edit shift programs</value>
+  </data>
+  <data name="Grant_EditShiftPrograms_Desc" xml:space="preserve">
+    <value>Change existing shift programs (the repeating schedules) in Owner → Programs.</value>
+  </data>
+  <data name="Grant_CreateShiftPrograms" xml:space="preserve">
+    <value>Create shift programs</value>
+  </data>
+  <data name="Grant_CreateShiftPrograms_Desc" xml:space="preserve">
+    <value>Add new shift programs in Owner → Programs.</value>
+  </data>
+  <data name="Grant_DeleteShiftPrograms" xml:space="preserve">
+    <value>Delete shift programs</value>
+  </data>
+  <data name="Grant_DeleteShiftPrograms_Desc" xml:space="preserve">
+    <value>Remove shift programs in Owner → Programs.</value>
+  </data>
+  <data name="Grant_EditShiftTypes" xml:space="preserve">
+    <value>Edit shift types</value>
+  </data>
+  <data name="Grant_EditShiftTypes_Desc" xml:space="preserve">
+    <value>Change a shift type (its name, hours and settings) for the desks you cover.</value>
+  </data>
+  <data name="Grant_CreateShiftTypes" xml:space="preserve">
+    <value>Create shift types</value>
+  </data>
+  <data name="Grant_CreateShiftTypes_Desc" xml:space="preserve">
+    <value>Add new shift types in Owner → Blueprints.</value>
+  </data>
+  <data name="Grant_ViewDuties" xml:space="preserve">
+    <value>View on-call duties</value>
+  </data>
+  <data name="Grant_ViewDuties_Desc" xml:space="preserve">
+    <value>See the on-call duty rows on the calendars and on the On-call page.</value>
+  </data>
+  <data name="Grant_AssignHakamDuties_Desc" xml:space="preserve">
+    <value>Put people on the Hakam on-call duty.</value>
+  </data>
+  <data name="Grant_AssignKatzinDuties_Desc" xml:space="preserve">
+    <value>Put people on the Katzin on-call duty.</value>
+  </data>
+  <data name="Grant_ViewChores" xml:space="preserve">
+    <value>View chores</value>
+  </data>
+  <data name="Grant_ViewChores_Desc" xml:space="preserve">
+    <value>See the chores calendar and the chores on the day, week and month views.</value>
+  </data>
+  <data name="Grant_AssignChores_Desc" xml:space="preserve">
+    <value>Assign people to chores, and move, delete or restore chores.</value>
+  </data>
+  <data name="Grant_EditChoreTypes" xml:space="preserve">
+    <value>Edit chore types</value>
+  </data>
+  <data name="Grant_EditChoreTypes_Desc" xml:space="preserve">
+    <value>Create and change chore types and chore templates.</value>
+  </data>
+  <data name="Grant_ApproveVacations" xml:space="preserve">
+    <value>Approve vacations</value>
+  </data>
+  <data name="Grant_ApproveVacations_Desc" xml:space="preserve">
+    <value>Approve or reject vacation requests, and be named as an approver in approval rules.</value>
+  </data>
+  <data name="Grant_RequestSwap" xml:space="preserve">
+    <value>Request a shift swap</value>
+  </data>
+  <data name="Grant_RequestSwap_Desc" xml:space="preserve">
+    <value>Ask a colleague to swap one of your shifts.</value>
+  </data>
+  <data name="Grant_ApproveSwaps" xml:space="preserve">
+    <value>Approve shift swaps</value>
+  </data>
+  <data name="Grant_ApproveSwaps_Desc" xml:space="preserve">
+    <value>Approve or reject shift swap requests.</value>
+  </data>
+  <data name="Grant_ViewGrants" xml:space="preserve">
+    <value>View permissions</value>
+  </data>
+  <data name="Grant_ViewGrants_Desc" xml:space="preserve">
+    <value>See who holds which permission (the Permissions map and the Grants list).</value>
+  </data>
+  <data name="Grant_AssignGrants" xml:space="preserve">
+    <value>Give permissions</value>
+  </data>
+  <data name="Grant_AssignGrants_Desc" xml:space="preserve">
+    <value>Give a permission to a person, only inside the part of the organization where you hold that permission yourself, and never to someone more senior than you.</value>
+  </data>
+  <data name="Grant_RevokeGrants" xml:space="preserve">
+    <value>Take permissions away</value>
+  </data>
+  <data name="Grant_RevokeGrants_Desc" xml:space="preserve">
+    <value>Remove a permission from a person.</value>
+  </data>
+  <data name="Grant_AssignRoles" xml:space="preserve">
+    <value>Give and take roles</value>
+  </data>
+  <data name="Grant_AssignRoles_Desc" xml:space="preserve">
+    <value>Give a person a role or take it away, and put directors on desks. Only for desks you cover, never to someone more senior than you, and only roles your own role is allowed to hand out.</value>
+  </data>
+  <data name="Grant_ViewHierarchy" xml:space="preserve">
+    <value>View the organization tree</value>
+  </data>
+  <data name="Grant_ViewHierarchy_Desc" xml:space="preserve">
+    <value>See the project, area, molecule and desk tree under Admin → Organization.</value>
+  </data>
+  <data name="Grant_EditCompany" xml:space="preserve">
+    <value>Edit desks</value>
+  </data>
+  <data name="Grant_EditCompany_Desc" xml:space="preserve">
+    <value>Add a desk, rename it, move it to another molecule or delete it. Only desks you cover; a move also needs the grant on the destination molecule.</value>
+  </data>
+  <data name="Grant_EditMolecule" xml:space="preserve">
+    <value>Edit molecules</value>
+  </data>
+  <data name="Grant_EditMolecule_Desc" xml:space="preserve">
+    <value>Change a molecule's details under Admin → Organization → Molecules.</value>
+  </data>
+  <data name="Grant_EditArea" xml:space="preserve">
+    <value>Edit areas and projects</value>
+  </data>
+  <data name="Grant_EditArea_Desc" xml:space="preserve">
+    <value>Change area and project details under Admin → Organization.</value>
+  </data>
+  <data name="Grant_ManageShiftGroupings" xml:space="preserve">
+    <value>Manage shift groupings</value>
+  </data>
+  <data name="Grant_ManageShiftGroupings_Desc" xml:space="preserve">
+    <value>Create and edit shift groupings under Admin → Organization.</value>
+  </data>
+  <data name="Grant_ManageJobTypes" xml:space="preserve">
+    <value>Manage job types</value>
+  </data>
+  <data name="Grant_ManageJobTypes_Desc" xml:space="preserve">
+    <value>Create and edit job types under Admin → Organization.</value>
+  </data>
+  <data name="Grant_ManageDepartments" xml:space="preserve">
+    <value>Manage departments</value>
+  </data>
+  <data name="Grant_ManageDepartments_Desc" xml:space="preserve">
+    <value>Create and edit departments under Admin → Organization.</value>
+  </data>
+  <data name="Grant_ViewSettings" xml:space="preserve">
+    <value>View settings</value>
+  </data>
+  <data name="Grant_ViewSettings_Desc" xml:space="preserve">
+    <value>Open the Settings pages.</value>
+  </data>
+  <data name="Grant_EditCompanySettings" xml:space="preserve">
+    <value>Edit desk settings</value>
+  </data>
+  <data name="Grant_EditCompanySettings_Desc" xml:space="preserve">
+    <value>Change the settings of a desk.</value>
+  </data>
+  <data name="Grant_EditMoleculeSettings" xml:space="preserve">
+    <value>Edit molecule settings</value>
+  </data>
+  <data name="Grant_EditMoleculeSettings_Desc" xml:space="preserve">
+    <value>Change the settings of a molecule.</value>
+  </data>
+  <data name="Grant_ViewAnalytics" xml:space="preserve">
+    <value>View analytics</value>
+  </data>
+  <data name="Grant_ViewAnalytics_Desc" xml:space="preserve">
+    <value>See the analytics blocks on the day, week and month calendar views.</value>
+  </data>
+  <data name="Grant_ConfigureEmailSettings" xml:space="preserve">
+    <value>Configure e-mail</value>
+  </data>
+  <data name="Grant_ConfigureEmailSettings_Desc" xml:space="preserve">
+    <value>Change the e-mail sending settings under Owner → E-mail.</value>
+  </data>
+  <data name="Grant_AdminAccess" xml:space="preserve">
+    <value>Administrator</value>
+  </data>
+  <data name="Grant_AdminAccess_Desc" xml:space="preserve">
+    <value>Administrator: stands in for the specific permission in about thirty checks across the app and skips the rank limits on user management. It does not replace every permission, so still give the specific ones. Give it only to the people who run the system.</value>
+  </data>
+  <data name="Grant_SystemConfiguration" xml:space="preserve">
+    <value>System configuration</value>
+  </data>
+  <data name="Grant_SystemConfiguration_Desc" xml:space="preserve">
+    <value>Open the system pages: feature flags, data lifecycle, database console, setup tasks, approval rules and more.</value>
+  </data>
+  <data name="Grant_ManageApiKeys" xml:space="preserve">
+    <value>Manage API keys</value>
+  </data>
+  <data name="Grant_ManageApiKeys_Desc" xml:space="preserve">
+    <value>Create and revoke API keys on My Settings.</value>
+  </data>
+  <data name="Grant_ManageJoinRequests" xml:space="preserve">
+    <value>Manage join requests</value>
+  </data>
+  <data name="Grant_ManageJoinRequests_Desc" xml:space="preserve">
+    <value>Decides which desks' people appear under Admin → Users, and which join requests you can approve or reject.</value>
+  </data>
+  <data name="Grant_EditCompanyUsers" xml:space="preserve">
+    <value>Edit desk users</value>
+  </data>
+  <data name="Grant_EditCompanyUsers_Desc" xml:space="preserve">
+    <value>Create people on a desk, change their profile, job type, participation, role, desk membership and password, unlock, move or deactivate them. Only people at or below your own level.</value>
+  </data>
+  <data name="Grant_ManageAnnouncements" xml:space="preserve">
+    <value>Manage announcements</value>
+  </data>
+  <data name="Grant_ManageAnnouncements_Desc" xml:space="preserve">
+    <value>Write and publish announcements.</value>
+  </data>
+  <data name="Grant_ViewSystemAlerts" xml:space="preserve">
+    <value>View system alerts</value>
+  </data>
+  <data name="Grant_ViewSystemAlerts_Desc" xml:space="preserve">
+    <value>See the system alerts banner.</value>
+  </data>
+  <data name="Grant_ViewAllAreas" xml:space="preserve">
+    <value>View all areas</value>
+  </data>
+  <data name="Grant_ViewAllAreas_Desc" xml:space="preserve">
+    <value>On the on-call calendar and calendar notes, see every area and not only your own.</value>
+  </data>
+  <data name="Grant_ManageOnDuty_Desc" xml:space="preserve">
+    <value>Assign people to on-call duty and run the duty rotation.</value>
+  </data>
+  <data name="Grant_ReorderHierarchy" xml:space="preserve">
+    <value>Reorder the organization tree</value>
+  </data>
+  <data name="Grant_ReorderHierarchy_Desc" xml:space="preserve">
+    <value>Move and reorder items in the organization tree by drag and drop.</value>
+  </data>
+  <data name="Grants_NotChecked_Chip" xml:space="preserve">
+    <value>Nothing checks this</value>
+  </data>
+  <data name="Grants_NotChecked_Hint" xml:space="preserve">
+    <value>No page or service in the app checks this grant, so giving or removing it changes nothing yet.</value>
+  </data>
+  <data name="Grants_Customized_Chip" xml:space="preserve">
+    <value>Changed by you</value>
+  </data>
+  <data name="Grants_Customized_Hint" xml:space="preserve">
+    <value>You changed this row, so a restart keeps your value. Restore defaults puts the shipped value back.</value>
+  </data>
+  <data name="Grants_Effect_Label" xml:space="preserve">
+    <value>Applies to</value>
+  </data>
+  <data name="Grants_Effect_OwnJobType" xml:space="preserve">
+    <value>only the person's own job type</value>
+  </data>
+  <data name="Grants_Effect_AnyJobType" xml:space="preserve">
+    <value>any job type</value>
+  </data>
+  <data name="Grants_Effect_TargetJobType" xml:space="preserve">
+    <value>job type: {0}</value>
+  </data>
+  <data name="Grants_UnsafeCombo" xml:space="preserve">
+    <value>Careful: screens that decide by desk (such as the Users list) ignore "own job type only", while other screens honour it. Use the person's own desk, or clear "own job type only".</value>
+  </data>
+  <data name="RoleTemplates_ScopeMode_SameAsRole" xml:space="preserve">
+    <value>Their own desk</value>
+  </data>
+  <data name="RoleTemplates_ScopeMode_ExpandToMolecule" xml:space="preserve">
+    <value>Every desk of their molecule</value>
+  </data>
+  <data name="RoleTemplates_ScopeMode_ExpandToArea" xml:space="preserve">
+    <value>Every molecule of their area</value>
+  </data>
+  <data name="RoleTemplates_ScopeMode_Custom" xml:space="preserve">
+    <value>Everything at their own position (can be very wide)</value>
+  </data>
+  <data name="RoleTemplates_ScopeMode_ExpandToProject" xml:space="preserve">
+    <value>The whole project</value>
+  </data>
+  <data name="RoleTemplates_SaveNote" xml:space="preserve">
+    <value>Changes on this tab are saved as you make them. They reach new people at once. People who already have this role get them at their next login, or when you run Back-fill for this template (Owner Hub → Grants → Back-fill Template AutoGrants → Back-fill now). Rows marked “Changed by you” stay as they are after a restart.</value>
+  </data>
+  <data name="RoleTemplates_RestoreDefaults" xml:space="preserve">
+    <value>Restore defaults</value>
+  </data>
+  <data name="RoleTemplates_RestoreConfirmTitle" xml:space="preserve">
+    <value>Restore the shipped defaults?</value>
+  </data>
+  <data name="RoleTemplates_RestoreConfirmBody" xml:space="preserve">
+    <value>Every shipped grant of this role goes back to the scope and settings it shipped with, and a shipped grant you removed is added back. Grants you added yourself stay. People who already have this role keep what they hold until their next login or a Back-fill.</value>
+  </data>
+  <data name="RoleTemplates_RestoreDone" xml:space="preserve">
+    <value>Defaults restored: {0} changed, {1} added back.</value>
+  </data>
+  <data name="RoleTemplates_RestoreNothing" xml:space="preserve">
+    <value>Nothing to restore: this role already matches its shipped defaults.</value>
+  </data>
+  <data name="Grant_RemoveConfirmTitle" xml:space="preserve">
+    <value>Remove this grant?</value>
+  </data>
+  <data name="Grant_RemoveConfirmNote" xml:space="preserve">
+    <value>It stays removed after a restart. Restore defaults brings shipped grants back.</value>
+  </data>
+  <data name="Grants_BackfillReportRemove" xml:space="preserve">
+    <value>Will be removed: {1} grant rows ({0} users) that the role no longer expects.</value>
+  </data>
+  <data name="Grants_BackfillReportFlags" xml:space="preserve">
+    <value>Flags will be updated: {1} grant rows ({0} users).</value>
+  </data>
+  <data name="RoleTemplates_AddNewGrant" xml:space="preserve">
+    <value>Add a grant to this role</value>
+  </data>
+  <data name="RoleTemplates_GrantType" xml:space="preserve">
+    <value>Grant</value>
+  </data>
+  <data name="RoleTemplates_TargetJobType" xml:space="preserve">
+    <value>Job type</value>
+  </data>
+  <data name="RoleTemplates_UseOwnJobType" xml:space="preserve">
+    <value>Own job type only</value>
+  </data>
+  <data name="None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="Grant_EditDutyPrograms" xml:space="preserve">
+    <value>Edit duty programs</value>
+  </data>
+  <data name="Grant_CreateChoreTypes" xml:space="preserve">
+    <value>Create chore types</value>
+  </data>
+  <data name="Grant_ViewVacations" xml:space="preserve">
+    <value>View vacations</value>
+  </data>
+  <data name="Grant_RequestVacation" xml:space="preserve">
+    <value>Request vacation</value>
+  </data>
+  <data name="Grant_OverrideVacationLimits" xml:space="preserve">
+    <value>Override vacation limits</value>
+  </data>
+  <data name="Grant_InitiateSwap" xml:space="preserve">
+    <value>Start a shift swap</value>
+  </data>
+  <data name="Grant_ViewUsers" xml:space="preserve">
+    <value>View users</value>
+  </data>
+  <data name="Grant_EditUsers" xml:space="preserve">
+    <value>Edit users</value>
+  </data>
+  <data name="Grant_CreateUsers" xml:space="preserve">
+    <value>Create users</value>
+  </data>
+  <data name="Grant_DeactivateUsers" xml:space="preserve">
+    <value>Deactivate users</value>
+  </data>
+  <data name="Grant_ResetPasswords" xml:space="preserve">
+    <value>Reset passwords</value>
+  </data>
+  <data name="Grant_AssignJobTypes" xml:space="preserve">
+    <value>Assign job types</value>
+  </data>
+  <data name="Grant_ViewAllUsers" xml:space="preserve">
+    <value>View all users</value>
+  </data>
+  <data name="Grant_CreateCompany" xml:space="preserve">
+    <value>Create desks</value>
+  </data>
+  <data name="Grant_CreateMolecule" xml:space="preserve">
+    <value>Create molecules</value>
+  </data>
+  <data name="Grant_EditAreaSettings" xml:space="preserve">
+    <value>Edit area settings</value>
+  </data>
+  <data name="Grant_ViewReports" xml:space="preserve">
+    <value>View reports</value>
+  </data>
+  <data name="Grant_ExportData" xml:space="preserve">
+    <value>Export data</value>
+  </data>
+  <data name="Grant_SendNotifications" xml:space="preserve">
+    <value>Send notifications</value>
+  </data>
+  <data name="Grant_ViewAuditLog" xml:space="preserve">
+    <value>View the audit log</value>
+  </data>
+  <data name="Grant_ViewCompanyUsers" xml:space="preserve">
+    <value>View desk users</value>
+  </data>
+  <data name="GrantCategory_Shift" xml:space="preserve">
+    <value>Shifts</value>
+  </data>
+  <data name="GrantCategory_Duty" xml:space="preserve">
+    <value>On-call duties</value>
+  </data>
+  <data name="GrantCategory_Chore" xml:space="preserve">
+    <value>Chores</value>
+  </data>
+  <data name="GrantCategory_Vacation" xml:space="preserve">
+    <value>Vacations</value>
+  </data>
+  <data name="GrantCategory_Swap" xml:space="preserve">
+    <value>Swaps</value>
+  </data>
+  <data name="GrantCategory_UserManagement" xml:space="preserve">
+    <value>User management</value>
+  </data>
+  <data name="GrantCategory_GrantManagement" xml:space="preserve">
+    <value>Permissions and roles</value>
+  </data>
+  <data name="GrantCategory_Hierarchy" xml:space="preserve">
+    <value>Organization structure</value>
+  </data>
+  <data name="GrantCategory_Settings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="GrantCategory_Analytics" xml:space="preserve">
+    <value>Analytics</value>
+  </data>
+  <data name="GrantCategory_Email" xml:space="preserve">
+    <value>E-mail</value>
+  </data>
+  <data name="GrantCategory_System" xml:space="preserve">
+    <value>System</value>
+  </data>
+  <data name="GrantCategory_Custom" xml:space="preserve">
+    <value>Other</value>
+  </data>
+  <data name="RoleTemplates_AlreadyAssigned" xml:space="preserve">
+    <value>assigned</value>
+  </data>
+  <data name="RoleTemplates_CanOwn_Hint" xml:space="preserve">
+    <value>The person can use this permission themselves.</value>
+  </data>
+  <data name="RoleTemplates_CanGive_Hint" xml:space="preserve">
+    <value>The person can also give this permission to others, inside their own reach.</value>
+  </data>
+  <data name="RoleTemplates_ApplyToHolders" xml:space="preserve">
+    <value>Apply to current holders…</value>
+  </data>
+  <data name="RoleTemplates_ScopeIgnored" xml:space="preserve">
+    <value>Applies everywhere: the app does not use this grant's scope.</value>
+  </data>
+  <data name="Grant_RemoveConfirmHolders" xml:space="preserve">
+    <value>People who already hold it lose it at their next login, or when you run Back-fill for this role.</value>
+  </data>
+  <data name="Grants_Effect_OwnJobTypeNone" xml:space="preserve">
+    <value>only the person's own job type (a person with no job type gets every job type)</value>
+  </data>
+  <data name="Grants_BackfillReportRescopeLine" xml:space="preserve">
+    <value>Will be re-scoped: {1} grant rows ({0} users).</value>
+  </data>
+  <data name="Grants_BackfillEntryCounts" xml:space="preserve">
+    <value>{0} to add, {1} to re-scope, {2} to remove, {3} flag updates</value>
+  </data>
+  <data name="Grants_BackfillLegend" xml:space="preserve">
+    <value>Under each person: ↻ re-scoped · − removed · ≈ flags updated. The first line lists grants to add.</value>
+  </data>
+  <data name="Grants_BackfillConfirmTitle" xml:space="preserve">
+    <value>Apply to current holders?</value>
+  </data>
+  <data name="Grants_AddUserMgmtGrantsWarn" xml:space="preserve">
+    <value>Note: none of these seven grants is checked anywhere in the app today, so adding them changes nothing. Who sees and edits users is controlled by ManageJoinRequests and EditCompanyUsers on the role template.</value>
   </data>
 </root>

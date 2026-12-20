@@ -108,18 +108,25 @@ public class AssignModel : LocalizedPageModel
         }
     }
 
+    /// <summary>A refusal the user can SEE: this page never renders <c>Error</c> itself, so it also goes to TempData, which the layout turns into a FeedbackModal.</summary>
+    private void Fail(string? message)
+    {
+        Error = message;
+        TempData["ErrorMessage"] = message;
+    }
+
     public async Task<IActionResult> OnPostAsync()
     {
         if (SelectedUserId <= 0)
         {
-            Error = _localizer["Error_UserRequired"];
+            Fail(_localizer["Error_UserRequired"]);
             await LoadDropdownOptionsAsync();
             return Page();
         }
 
         if (SelectedGrantTypeId <= 0)
         {
-            Error = _localizer["Error_GrantTypeRequired"];
+            Fail(_localizer["Error_GrantTypeRequired"]);
             await LoadDropdownOptionsAsync();
             return Page();
         }
@@ -128,7 +135,7 @@ public class AssignModel : LocalizedPageModel
         var user = await _db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == SelectedUserId);
         if (user == null)
         {
-            Error = _localizer["Error_UserNotFound"];
+            Fail(_localizer["Error_UserNotFound"]);
             await LoadDropdownOptionsAsync();
             return Page();
         }
@@ -137,7 +144,7 @@ public class AssignModel : LocalizedPageModel
         var grantType = await _db.GrantTypes.FindAsync(SelectedGrantTypeId);
         if (grantType == null)
         {
-            Error = _localizer["Error_GrantTypeNotFound"];
+            Fail(_localizer["Error_GrantTypeNotFound"]);
             await LoadDropdownOptionsAsync();
             return Page();
         }
@@ -151,7 +158,26 @@ public class AssignModel : LocalizedPageModel
             && !await _grantService.HasGrantAsync(actorUserId, grantType.Key))
         {
             _logger.LogWarning("SECURITY: User {ActorId} attempted to grant '{GrantKey}' which they do not hold", actorUserId, grantType.Key);
-            Error = _localizer["Error_CannotGrantWhatYouDoNotHold"];
+            Fail(_localizer["Error_CannotGrantWhatYouDoNotHold"]);
+            await LoadDropdownOptionsAsync();
+            return Page();
+        }
+
+        // Scope: the requested scope must lie inside the scope of one of the actor's own rows of this grant (AdminAccess
+        // excepted). The check above only proves the grant TYPE is held somewhere. In-reach assignments are unchanged.
+        var requestedScope = new GrantScope(ProjectId: ScopeProjectId, AreaId: ScopeAreaId, MoleculeId: ScopeMoleculeId,
+            DepartmentId: ScopeDepartmentId, CompanyId: ScopeCompanyId, JobTypeId: ScopeJobTypeId);
+        if (!await _grantService.CanAssignAtScopeAsync(actorUserId, grantType.Key, requestedScope, targetUserId: SelectedUserId))
+        {
+            _logger.LogWarning("SECURITY: User {ActorId} attempted to grant '{GrantKey}' outside the scope they hold it in", actorUserId, grantType.Key);
+            Fail(_localizer["Error_GrantScopeOutsideYourReach"]);
+            await LoadDropdownOptionsAsync();
+            return Page();
+        }
+        if (CanGive && !await _grantService.CanAssignAtScopeAsync(actorUserId, grantType.Key, requestedScope, requireCanGive: true, targetUserId: SelectedUserId))
+        {
+            _logger.LogWarning("SECURITY: User {ActorId} attempted to let '{GrantKey}' be passed on without being allowed to pass it on", actorUserId, grantType.Key);
+            Fail(_localizer["Error_CannotGrantRightToGive"]);
             await LoadDropdownOptionsAsync();
             return Page();
         }
@@ -171,7 +197,7 @@ public class AssignModel : LocalizedPageModel
 
         if (existingGrant != null)
         {
-            Error = _localizer["Error_GrantAlreadyExists"];
+            Fail(_localizer["Error_GrantAlreadyExists"]);
             await LoadDropdownOptionsAsync();
             return Page();
         }

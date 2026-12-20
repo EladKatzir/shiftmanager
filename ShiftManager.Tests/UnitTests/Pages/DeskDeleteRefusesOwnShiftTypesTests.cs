@@ -26,6 +26,9 @@ namespace ShiftManager.Tests.UnitTests.Pages;
 /// </summary>
 public sealed class DeskDeleteRefusesOwnShiftTypesTests : IDisposable
 {
+    /// <summary>The caller is an administrator: these tests are about what the page does, not who may press the button.</summary>
+    private static readonly IGrantService AdminGrants = ShiftManager.Tests.Helpers.RoleGuardWorld.AlwaysAdministrator();
+
     private const string RefusalKey = "Error_DeskShiftTypesCarryOtherDesksShifts";
 
     private readonly DeskReleaseWorld _world = Create();
@@ -60,7 +63,7 @@ public sealed class DeskDeleteRefusesOwnShiftTypesTests : IDisposable
 
         using var db = _world.Filtered(DeskC);
         var model = new CompaniesModel(Localizer().Object, db, NullLogger<CompaniesModel>.Instance, Mock.Of<ISetupTaskService>(),
-            Mock.Of<ICompanyCacheService>(), Mock.Of<IRoleService>(), concurrency.Object, Mock.Of<ICompanyMoleculeTransferService>());
+            Mock.Of<ICompanyCacheService>(), Mock.Of<IRoleService>(), concurrency.Object, Mock.Of<ICompanyMoleculeTransferService>(), AdminGrants);
         Attach(model);
         return (await model.OnPostDeleteCompanyAsync(desk), model);
     }
@@ -143,7 +146,7 @@ public sealed class DeskDeleteRefusesOwnShiftTypesTests : IDisposable
 
         using var db = _world.Filtered(DeskC);
         var model = new CompaniesModel(Localizer().Object, db, NullLogger<CompaniesModel>.Instance, Mock.Of<ISetupTaskService>(),
-            Mock.Of<ICompanyCacheService>(), Mock.Of<IRoleService>(), Mock.Of<IConcurrencyService>(), transfer.Object)
+            Mock.Of<ICompanyCacheService>(), Mock.Of<IRoleService>(), Mock.Of<IConcurrencyService>(), transfer.Object, AdminGrants)
         {
             MoveCompanyId = DeskA,
             MoveTargetMoleculeId = M2
@@ -165,7 +168,7 @@ public sealed class DeskDeleteRefusesOwnShiftTypesTests : IDisposable
 
         using var db = _world.Filtered(DeskC);
         var model = new CompaniesModel(Localizer().Object, db, NullLogger<CompaniesModel>.Instance, Mock.Of<ISetupTaskService>(),
-            Mock.Of<ICompanyCacheService>(), Mock.Of<IRoleService>(), Mock.Of<IConcurrencyService>(), transfer.Object)
+            Mock.Of<ICompanyCacheService>(), Mock.Of<IRoleService>(), Mock.Of<IConcurrencyService>(), transfer.Object, AdminGrants)
         {
             MoveCompanyId = DeskA,
             MoveTargetMoleculeId = M2

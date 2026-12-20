@@ -3516,6 +3516,37 @@ namespace ShiftManager.Migrations
                     b.ToTable("RoleTemplateGrants");
                 });
 
+            modelBuilder.Entity("ShiftManager.Models.RoleTemplateGrantExclusion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("GrantTypeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("RemovedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("RemovedByUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("RoleTemplateId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("TargetJobTypeId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GrantTypeId");
+
+                    b.HasIndex("RoleTemplateId", "GrantTypeId", "TargetJobTypeId")
+                        .IsUnique();
+
+                    b.ToTable("RoleTemplateGrantExclusions");
+                });
+
             modelBuilder.Entity("ShiftManager.Models.RoleTemplateJobTypeLabel", b =>
                 {
                     b.Property<int>("Id")
@@ -6485,6 +6516,21 @@ namespace ShiftManager.Migrations
                     b.Navigation("GrantType");
 
                     b.Navigation("RoleTemplate");
+                });
+
+            modelBuilder.Entity("ShiftManager.Models.RoleTemplateGrantExclusion", b =>
+                {
+                    b.HasOne("ShiftManager.Models.GrantType", null)
+                        .WithMany()
+                        .HasForeignKey("GrantTypeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ShiftManager.Models.RoleTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("RoleTemplateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ShiftManager.Models.RoleTemplateJobTypeLabel", b =>

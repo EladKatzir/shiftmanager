@@ -105,6 +105,15 @@
 .home-types-users__empty { color: var(--text-muted); margin-bottom: var(--space-3); }
 .home-types-users__add { display: flex; gap: var(--space-2); align-items: center; }
 .home-types-users__add select { flex: 1; }
+/* The Add button is the only .btn--success in the app. components.css gives it its green, but site.css .btn (same specificity, loaded later) paints --surface
+   over it: white text on a white button until :hover, whose rule is more specific; in the dark theme the white text then sits on the light green --success-hover
+   (2.0:1). .btn--primary / .btn--danger are rescued by the stylesheet error-states.js injects, .btn--success is not. Scoped here, not in components.css / tokens.css,
+   which every page shares. Pairs: light white on --success 6.4:1 (hover 7.4:1); dark --bg on --success 7.5:1 (hover 9.2:1), the pair the dark a.btn--success rule uses. */
+.home-types-users__add .btn--success { background-color: var(--success); border-color: var(--success); color: var(--success-text); }
+:root[data-theme="dark"] .home-types-users__add .btn--success { color: var(--bg); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .home-types-users__add .btn--success { color: var(--bg); }
+}
 
 .home-types-advanced { margin-top: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-md, 8px); background: var(--surface); }
 .home-types-advanced > summary { cursor: pointer; padding: var(--space-3) var(--space-4); color: var(--text); font-weight: 600; }

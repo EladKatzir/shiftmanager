@@ -4,10 +4,19 @@
 @using ShiftManager.Resources
 @using ShiftManager.ViewComponents
 @using ShiftManager.Models.Support
+@using ShiftManager.Helpers
+@using ShiftManager.Services
 @inject IStringLocalizer<SharedResources> Localizer
 @{
     Layout = "_Layout";
     ViewData["Title"] = $"{Localizer["Edit"]} - {Model.Template?.Key ?? "Template"}";
+
+    // The scope as the Owner thinks of it ("every desk of their molecule"), not as the enum is spelled.
+    string ScopeLabel(GrantScopeMode mode)
+    {
+        var text = Localizer["RoleTemplates_ScopeMode_" + mode];
+        return text.ResourceNotFound ? mode.ToString() : text.Value;
+    }
 }
 
 @await Component.InvokeAsync("Breadcrumb", new List<BreadcrumbItem>
@@ -180,11 +189,12 @@
                                         if (lastCat != null) { @:</optgroup>
                                         }
                                         lastCat = gt.Category;
-                                        @:<optgroup label="@gt.Category">
+                                        @:<optgroup label="@GrantText.CategoryLabel(gt.Category, Localizer)">
                                     }
                                     var disabledAttr = already ? "disabled=\"disabled\"" : "";
-                                    var suffix = already ? " [assigned]" : "";
-                                    @:<option value="@gt.Id" @Html.Raw(disabledAttr) data-cat="@gt.Category" data-key="@gt.Key">@gt.Key (@Localizer[gt.NameKey])@suffix</option>
+                                    var suffix = already ? " [" + Localizer["RoleTemplates_AlreadyAssigned"].Value + "]" : "";
+                                    var unusedSuffix = GrantUsage.IsChecked(gt.Key) ? "" : " [" + Localizer["Grants_NotChecked_Chip"].Value + "]";
+                                    @:<option value="@gt.Id" @Html.Raw(disabledAttr) data-cat="@gt.Category" data-key="@gt.Key" data-desc="@GrantText.DescriptionOf(gt, Localizer)">@gt.Key (@GrantText.NameOf(gt, Localizer))@suffix@unusedSuffix</option>
                                 }
                                 if (lastCat != null) { @:</optgroup>
                                 }
@@ -194,19 +204,21 @@
                     <div class="form-group fg-narrow">
                         <label><loc key="RoleTemplates_ScopeMode">Scope</loc></label>
                         <select id="addScopeMode">
-                            @foreach (var sm in Enum.GetValues<GrantScopeMode>())
+                            @* "Custom" has no editor: it means the person's whole position, which can reach very wide. Not offered for new rows. *@
+                            @foreach (var sm in Enum.GetValues<GrantScopeMode>().Where(m => m != GrantScopeMode.Custom))
                             {
-                                <option value="@((int)sm)">@sm</option>
+                                <option value="@((int)sm)">@ScopeLabel(sm)</option>
                             }
                         </select>
                     </div>
                 </div>
+                <div id="addGrantDesc" class="grant-desc" aria-live="polite"></div>
                 <div class="add-grant-row-bottom">
-                    <label class="checkbox-label">
+                    <label class="checkbox-label" title="@Localizer["RoleTemplates_CanOwn_Hint"]">
                         <input type="checkbox" id="addCanOwn" checked />
                         <loc key="RoleTemplates_CanOwn">CanOwn</loc>
                     </label>
-                    <label class="checkbox-label">
+                    <label class="checkbox-label" title="@Localizer["RoleTemplates_CanGive_Hint"]">
                         <input type="checkbox" id="addCanGive" />
                         <loc key="RoleTemplates_CanGive">CanGive</loc>
                     </label>
@@ -240,8 +252,15 @@
                 <div class="grants-toolbar">
                     <input type="text" id="grantSearchInput" placeholder="@Localizer["Search"]..."
                            class="grant-search-input" oninput="filterGrants(this.value)" />
+                    @if (Model.Template.IsSystem)
+                    {
+                        <button type="button" class="btn btn-outline" onclick="restoreDefaults()">@Localizer["RoleTemplates_RestoreDefaults"]</button>
+                    }
+                    <a class="btn btn-outline" href="/Owner/Hub/Grants?tab=grant-actions&template=@Model.Id">@Localizer["RoleTemplates_ApplyToHolders"]</a>
                 </div>
             </div>
+            <div class="alert alert-info" role="note" id="grantsSaveNote">@Localizer["RoleTemplates_SaveNote"]</div>
+            <div class="grant-legend"><strong>@Localizer["RoleTemplates_CanOwn"]</strong> &ndash; @Localizer["RoleTemplates_CanOwn_Hint"] &nbsp;&middot;&nbsp; <strong>@Localizer["RoleTemplates_CanGive"]</strong> &ndash; @Localizer["RoleTemplates_CanGive_Hint"]</div>
 
             @if (!Model.TemplateGrants.Any())
             {
@@ -260,7 +279,7 @@
                     <div class="grant-category-section" data-category="@group.Key">
                         <div class="category-header" onclick="toggleCategory(this)">
                             <span class="category-chevron">&#x25BC;</span>
-                            <span class="category-name">@group.Key</span>
+                            <span class="category-name">@GrantText.CategoryLabel(group.Key, Localizer)</span>
                             <span class="tab-count">@group.Count()</span>
                         </div>
                         <div class="category-body">
@@ -268,10 +287,10 @@
                                 <thead>
                                     <tr>
                                         <th style="min-width: 200px"><loc key="RoleTemplates_GrantKey">Grant</loc></th>
-                                        <th style="width: 70px"><loc key="RoleTemplates_CanOwn">CanOwn</loc></th>
-                                        <th style="width: 70px"><loc key="RoleTemplates_CanGive">CanGive</loc></th>
-                                        <th style="width: 140px"><loc key="RoleTemplates_ScopeMode">Scope</loc></th>
-                                        <th style="width: 90px"><loc key="RoleTemplates_UseOwnJobType">OwnJT</loc></th>
+                                        <th style="width: 70px" title="@Localizer["RoleTemplates_CanOwn_Hint"]"><loc key="RoleTemplates_CanOwn">CanOwn</loc></th>
+                                        <th style="width: 70px" title="@Localizer["RoleTemplates_CanGive_Hint"]"><loc key="RoleTemplates_CanGive">CanGive</loc></th>
+                                        <th style="width: 230px"><loc key="RoleTemplates_ScopeMode">Scope</loc></th>
+                                        <th style="width: 110px"><loc key="RoleTemplates_UseOwnJobType">OwnJT</loc></th>
                                         <th style="width: 120px"><loc key="RoleTemplates_TargetJobType">TargetJT</loc></th>
                                         <th style="width: 70px"></th>
                                     </tr>
@@ -281,10 +300,27 @@
                                     {
                                         <tr id="grant-row-@g.Id" class="grant-row"
                                             data-grant-key="@g.GrantType.Key"
-                                            data-grant-name="@Localizer[g.GrantType.NameKey]">
+                                            data-grant-name="@GrantText.NameOf(g.GrantType, Localizer)"
+                                            data-jobtype-caveat="@(GrantUsage.JobTypeNarrowingIsPartlyIgnored.Contains(g.GrantType.Key) ? "1" : "0")"
+                                            data-scope-ignored="@(GrantUsage.ScopeIsNotUsed.Contains(g.GrantType.Key) ? "1" : "0")">
                                             <td>
                                                 <span class="template-key">@g.GrantType.Key</span>
-                                                <br><span class="text-muted text-small">@Localizer[g.GrantType.NameKey]</span>
+                                                @if (g.IsOverride)
+                                                {
+                                                    <span class="badge badge--info badge-customized" title="@Localizer["Grants_Customized_Hint"]">@Localizer["Grants_Customized_Chip"]</span>
+                                                }
+                                                @if (!GrantUsage.IsChecked(g.GrantType.Key))
+                                                {
+                                                    <span class="badge badge--warning" title="@Localizer["Grants_NotChecked_Hint"]">@Localizer["Grants_NotChecked_Chip"]</span>
+                                                }
+                                                <br><span class="grant-name">@GrantText.NameOf(g.GrantType, Localizer)</span>
+                                                @{ var grantDescription = GrantText.DescriptionOf(g.GrantType, Localizer); }
+                                                @if (!string.IsNullOrEmpty(grantDescription))
+                                                {
+                                                    <div class="grant-desc">@grantDescription</div>
+                                                }
+                                                <div class="grant-effect" data-effect></div>
+                                                <div class="grant-warning alert alert-warning" role="alert" hidden data-warning>@Localizer["Grants_UnsafeCombo"]</div>
                                             </td>
                                             <td>
                                                 <input type="checkbox" class="grant-toggle"
@@ -302,10 +338,10 @@
                                                 <select class="grant-select" data-field="scopeMode"
                                                         data-grant-id="@g.Id"
                                                         onchange="updateGrant(@g.Id)">
-                                                    @foreach (var sm in Enum.GetValues<GrantScopeMode>())
+                                                    @foreach (var sm in Enum.GetValues<GrantScopeMode>().Where(m => m != GrantScopeMode.Custom || g.ScopeMode == GrantScopeMode.Custom))
                                                     {
                                                         var smSelected = g.ScopeMode == sm ? "selected=\"selected\"" : "";
-                                                        @:<option value="@((int)sm)" @Html.Raw(smSelected)>@sm</option>
+                                                        @:<option value="@((int)sm)" @Html.Raw(smSelected)>@ScopeLabel(sm)</option>
                                                     }
                                                 </select>
                                             </td>
@@ -485,6 +521,17 @@
 .template-key { font-family: monospace; font-weight: 600; font-size: 0.8rem; }
 .text-muted { color: var(--muted); }
 .text-small { font-size: 0.7rem; }
+.grant-name { font-size: 0.8rem; font-weight: 600; color: var(--text); }
+.grant-desc { font-size: 0.75rem; color: var(--text); margin-top: 0.15rem; max-width: 34rem; }
+.grant-effect { font-size: 0.72rem; color: var(--muted); margin-top: 0.15rem; }
+.grant-warning[hidden] { display: none; }
+.grant-warning { margin: 0.35rem 0 0; padding: 0.35rem 0.6rem; font-size: 0.72rem; max-width: 34rem; }
+#grantsSaveNote { margin: 0 0 0.5rem; font-size: 0.8rem; color: var(--text); }
+.grant-legend { font-size: 0.75rem; color: var(--text); margin: 0 0 1rem; }
+/* The shared warning badge is amber text on a pale amber fill (about 2:1). Keep the fill, use the body text colour. */
+.grant-row .badge--warning { color: var(--text); border: 1px solid var(--warning); }
+.grant-row .badge--info { color: var(--text); }
+.grant-row .badge { margin-inline-start: 0.35rem; }
 
 .grant-toggle { width: 16px; height: 16px; cursor: pointer; accent-color: var(--primary); }
 .grant-select {
@@ -553,7 +600,58 @@
 @section Scripts {
 <script>
 var templateId = @Model.Id;
+var isSystemTemplate = @(Model.Template.IsSystem ? "true" : "false");
 var updateTimers = {};
+var scopeLabels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Enum.GetValues<GrantScopeMode>().ToDictionary(m => (int)m, m => ScopeLabel(m))));
+var effectTextExtra = {
+    ownNone: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Grants_Effect_OwnJobTypeNone"].Value)),
+    scopeIgnored: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["RoleTemplates_ScopeIgnored"].Value)),
+    customChip: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Grants_Customized_Chip"].Value)),
+    customHint: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Grants_Customized_Hint"].Value))
+};
+var effectText = {
+    label: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Grants_Effect_Label"].Value)),
+    ownJobType: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Grants_Effect_OwnJobType"].Value)),
+    anyJobType: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Grants_Effect_AnyJobType"].Value)),
+    targetJobType: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Grants_Effect_TargetJobType"].Value))
+};
+
+// One plain sentence per row, and a warning for the one combination whose result depends on the screen.
+function refreshEffect(row) {
+    var scope = parseInt(row.querySelector('[data-field="scopeMode"]').value);
+    var own = row.querySelector('[data-field="useOwnJobType"]').checked;
+    var targetSel = row.querySelector('[data-field="targetJobTypeId"]');
+    var target = parseInt(targetSel.value) || 0;
+    // The server resolves the job type as: explicit target first, then "own", else every job type (GrantService). Mirror that order.
+    var jobType = target ? effectText.targetJobType.replace('{0}', targetSel.options[targetSel.selectedIndex].text)
+        : (own ? effectTextExtra.ownNone : effectText.anyJobType);
+    var effect = row.querySelector('[data-effect]');
+    if (effect) effect.textContent = row.dataset.scopeIgnored === '1'
+        ? effectTextExtra.scopeIgnored
+        : effectText.label + ': ' + (scopeLabels[scope] || '') + ' \u00B7 ' + jobType;
+    var warning = row.querySelector('[data-warning]');
+    if (warning) warning.hidden = !(row.dataset.jobtypeCaveat === '1' && own && !target && (scope === 1 || scope === 2 || scope === 4));
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    document.querySelectorAll('.grant-row').forEach(refreshEffect);
+    var picker = document.getElementById('grantTypeSelect');
+    if (picker) picker.addEventListener('change', function() {
+        var opt = picker.options[picker.selectedIndex];
+        document.getElementById('addGrantDesc').textContent = (opt && opt.dataset.desc) || '';
+    });
+});
+
+// A row saved from this page becomes "changed by you" at once, not only after a reload.
+function markCustomized(row) {
+    if (row.querySelector('.badge-customized')) return;
+    var chip = document.createElement('span');
+    chip.className = 'badge badge--info badge-customized';
+    chip.title = effectTextExtra.customHint;
+    chip.textContent = effectTextExtra.customChip;
+    var key = row.querySelector('.template-key');
+    if (key) key.insertAdjacentElement('afterend', chip);
+}
 
 function getAntiForgeryToken() {
     return document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
@@ -635,6 +733,9 @@ function addGrant() {
 }
 
 function updateGrant(grantId) {
+    var changedRow = document.getElementById('grant-row-' + grantId);
+    if (changedRow) refreshEffect(changedRow);
+
     // Debounce: wait 300ms after last change before saving
     if (updateTimers[grantId]) clearTimeout(updateTimers[grantId]);
 
@@ -675,6 +776,7 @@ function updateGrant(grantId) {
             row.classList.remove('saving');
             if (data.success) {
                 row.classList.add('saved');
+                markCustomized(row);
                 setTimeout(function() { row.classList.remove('saved'); }, 600);
             } else {
                 showToast(data.error || @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Error_FailedToUpdate"].Value)), 'error');
@@ -688,8 +790,48 @@ function updateGrant(grantId) {
 }
 
 function removeGrant(grantId) {
-    if (!confirm(@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Grant_RemoveConfirm"].Value)))) return;
+    var body = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Grant_RemoveConfirm"].Value));
+    if (isSystemTemplate) body += ' ' + @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Grant_RemoveConfirmNote"].Value));
+    body += ' ' + @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Grant_RemoveConfirmHolders"].Value));
+    window.FeedbackModal.confirm('warning', {
+        title: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Grant_RemoveConfirmTitle"].Value)),
+        message: body,
+        okLabel: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Remove"].Value)),
+        cancelLabel: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Cancel"].Value)),
+        destructiveOk: true
+    }).then(function(ok) { if (ok) doRemoveGrant(grantId); });
+}
 
+function restoreDefaults() {
+    window.FeedbackModal.confirm('warning', {
+        title: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["RoleTemplates_RestoreConfirmTitle"].Value)),
+        message: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["RoleTemplates_RestoreConfirmBody"].Value)),
+        okLabel: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["RoleTemplates_RestoreDefaults"].Value)),
+        cancelLabel: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Cancel"].Value))
+    }).then(function(ok) {
+        if (!ok) return;
+        fetch('?handler=RestoreDefaults&id=' + templateId, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'RequestVerificationToken': getAntiForgeryToken() }
+        })
+        .then(function(r) {
+            if (!r.ok) throw new Error('Request failed: ' + r.status);
+            return r.json();
+        })
+        .then(function(data) {
+            if (!data.success) { showToast(data.error || @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Error_FailedToUpdate"].Value)), 'error'); return; }
+            var nothing = data.valuesReset === 0 && data.rowsRestored === 0 && data.removalsForgotten === 0;
+            var doneText = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["RoleTemplates_RestoreDone"].Value));
+            var nothingText = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["RoleTemplates_RestoreNothing"].Value));
+            showToast(nothing ? nothingText : doneText.replace('{0}', data.valuesReset).replace('{1}', data.rowsRestored), 'success');
+            setTimeout(function() { window.location.reload(); }, 1200);
+        })
+        .catch(function(err) { showToast(@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Error_Prefix"].Value)) + err.message, 'error'); });
+    });
+}
+
+function doRemoveGrant(grantId) {
     // Clear any pending debounce timer for this grant
     if (updateTimers[grantId]) {
         clearTimeout(updateTimers[grantId]);

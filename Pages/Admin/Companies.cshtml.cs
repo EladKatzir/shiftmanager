@@ -30,6 +30,7 @@ public class CompaniesModel : LocalizedPageModel
     private readonly IRoleService _roleService;
     private readonly IConcurrencyService _concurrencyService;
     private readonly ICompanyMoleculeTransferService _companyMoveService;
+    private readonly IGrantService _grantService;
     private readonly IShiftInstanceDeskReleaseService _deskRelease;
     private readonly IAuditLogService? _auditLogService;
 
@@ -42,6 +43,7 @@ public class CompaniesModel : LocalizedPageModel
         IRoleService roleService,
         IConcurrencyService concurrencyService,
         ICompanyMoleculeTransferService companyMoveService,
+        IGrantService grantService,
         IShiftInstanceDeskReleaseService? deskRelease = null,
         IAuditLogService? auditLogService = null) : base(localizer)
     {
@@ -53,7 +55,29 @@ public class CompaniesModel : LocalizedPageModel
         _roleService = roleService;
         _concurrencyService = concurrencyService;
         _companyMoveService = companyMoveService;
+        _grantService = grantService;
         _deskRelease = deskRelease ?? new ShiftInstanceDeskReleaseService(db);
+    }
+
+    /// <summary>
+    /// EditCompany over THIS desk. The page policy (Grant:EditCompany) only proves the caller holds the grant somewhere, so a Director
+    /// of one molecule could rename, move or delete a desk of another. AdminAccess is exempt, like every other page.
+    /// </summary>
+    private async Task<bool> CanEditCompanyAsync(int companyId)
+    {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var me))
+            return false;
+        return await _grantService.HasGrantAsync(me, "AdminAccess")
+            || await _grantService.HasGrantForCompanyAsync(me, "EditCompany", companyId);
+    }
+
+    /// <summary>EditCompany over the destination molecule of a move (same exemption as <see cref="CanEditCompanyAsync"/>).</summary>
+    private async Task<bool> CanEditMoleculeAsync(int moleculeId)
+    {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var me))
+            return false;
+        return await _grantService.HasGrantAsync(me, "AdminAccess")
+            || await _grantService.HasGrantWithScopeAsync(me, "EditCompany", moleculeId: moleculeId);
     }
 
     public record CompanyVM(int Id, string Name, string? NameHe, string? Slug, string? DisplayName, int UserCount, string? MoleculeName, int? MoleculeId);
@@ -463,6 +487,12 @@ public class CompaniesModel : LocalizedPageModel
             return RedirectToPage();
         }
 
+        if (!await CanEditCompanyAsync(RenameCompanyId))
+        {
+            TempData["ErrorMessage"] = _localizer["Error_NoPermissionForCompany"].Value;
+            return RedirectToPage();
+        }
+
         var company = await _db.Companies.IgnoreQueryFilters().FirstOrDefaultAsync(c => c.Id == RenameCompanyId);
         if (company == null)
         {
@@ -565,6 +595,9 @@ public class CompaniesModel : LocalizedPageModel
     /// <summary>AJAX preview: what moving a company to another molecule would delete/affect.</summary>
     public async Task<IActionResult> OnGetMoveImpactAsync(int id, int targetMoleculeId)
     {
+        if (!await CanEditCompanyAsync(id) || !await CanEditMoleculeAsync(targetMoleculeId))
+            return new JsonResult(new { error = _localizer["Error_NoPermissionForCompany"].Value });
+
         var impact = await _companyMoveService.GetMoveImpactAsync(id, targetMoleculeId);
         return new JsonResult(new
         {
@@ -585,6 +618,13 @@ public class CompaniesModel : LocalizedPageModel
         if (MoveCompanyId <= 0 || MoveTargetMoleculeId <= 0)
         {
             TempData["ErrorMessage"] = _localizer["Error_InvalidCompanyIdOrName"].Value;
+            return RedirectToPage();
+        }
+
+        // A desk is moved by someone who holds EditCompany over the desk AND over the molecule it goes to.
+        if (!await CanEditCompanyAsync(MoveCompanyId) || !await CanEditMoleculeAsync(MoveTargetMoleculeId))
+        {
+            TempData["ErrorMessage"] = _localizer["Error_NoPermissionForCompany"].Value;
             return RedirectToPage();
         }
 
@@ -609,6 +649,12 @@ public class CompaniesModel : LocalizedPageModel
 
     public async Task<IActionResult> OnPostDeleteCompanyAsync(int id)
     {
+        if (!await CanEditCompanyAsync(id))
+        {
+            TempData["ErrorMessage"] = _localizer["Error_NoPermissionForCompany"].Value;
+            return RedirectToPage();
+        }
+
         var company = await _db.Companies.IgnoreQueryFilters().FirstOrDefaultAsync(c => c.Id == id);
         if (company == null)
         {

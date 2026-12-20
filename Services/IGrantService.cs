@@ -117,8 +117,33 @@ public interface IGrantService
     Task<bool> RevokeAllUserGrantsAsync(int userId, int? revokedByUserId = null);
     Task<bool> CanUserGrantAsync(int granterId, int grantTypeId, GrantScope targetScope);
 
+    /// <summary>
+    /// Scope-aware companion to the "you cannot give away more than you hold" rule that the grant pages apply: may
+    /// <paramref name="actorUserId"/> hand out grant <paramref name="grantKey"/> at <paramref name="requestedScope"/>?
+    ///
+    /// True when the actor holds AdminAccess, or when one of the actor's OWN rows of that grant type covers the requested scope
+    /// (same hierarchy coverage rules as <see cref="CanUserGrantAsync"/>), so a Lead who holds a grant for their molecule can
+    /// pass it on inside that molecule and nowhere else. The requested scope must also be coherent (a desk inside the molecule
+    /// inside the area it names; an id that does not exist or contradicts another id is refused), and an all-empty "self" scope
+    /// is not delegable, except that with <paramref name="targetUserId"/> a scope that names nothing (the grant's "self only"
+    /// form, which still lands on that user) is judged as the target's own desk.
+    ///
+    /// Unlike <see cref="CanUserGrantAsync"/> this does NOT require the actor's row to be marked CanGive, so it removes only
+    /// out-of-reach assignments and leaves every in-reach assignment the pages allowed before. When
+    /// <paramref name="requireCanGive"/> is set (the assignee will be allowed to pass the grant on) the covering row must itself
+    /// carry CanGive, so nobody can mint more delegation than they were given.
+    /// </summary>
+    Task<bool> CanAssignAtScopeAsync(int actorUserId, string grantKey, GrantScope requestedScope, bool requireCanGive = false, int? targetUserId = null);
+
     // Auto-grants from roles
     Task ApplyAutoGrantsAsync(int userId, int roleTemplateId, GrantScope roleScope);
+
+    /// <summary>What <see cref="ApplyAutoGrantsAsync"/> would add, remove and update for this user - computed without writing. The
+    /// back-fill preview and the apply share this one calculation.</summary>
+    Task<AutoGrantPlan> PlanAutoGrantsAsync(int userId, int roleTemplateId, GrantScope roleScope);
+
+    /// <summary>Writes a plan from <see cref="PlanAutoGrantsAsync"/> (additions, stale-row removals, flag updates) in one save.</summary>
+    Task ApplyPlanAsync(int userId, AutoGrantPlan plan);
     Task RemoveAutoGrantsAsync(int userId, int roleTemplateId);
 
     // Role template grant assignment for onboarding
@@ -152,6 +177,25 @@ public class GrantVerificationResult
 /// </summary>
 /// <summary>One grant a role template expects a user to hold, already resolved to a concrete scope.</summary>
 public sealed record ExpectedAutoGrant(int GrantTypeId, GrantScope EffectiveScope, bool CanOwn, bool CanGive);
+
+/// <summary>A grant row the apply would insert.</summary>
+public sealed record PlannedGrantAdd(int GrantTypeId, GrantScope Scope, bool CanOwn, bool CanGive, string TemplateKey);
+
+/// <summary>A stale grant row of the template the apply would delete.</summary>
+public sealed record PlannedGrantRemoval(int GrantId, int GrantTypeId, GrantScope Scope);
+
+/// <summary>A row the template still expects whose CanOwn/CanGive the apply would bring in line.</summary>
+public sealed record PlannedGrantFlagChange(int GrantId, int GrantTypeId, bool CanOwn, bool CanGive);
+
+/// <summary>The exact effect of applying a role template to one user.</summary>
+public sealed record AutoGrantPlan(
+    IReadOnlyList<PlannedGrantAdd> ToAdd,
+    IReadOnlyList<PlannedGrantRemoval> ToRemove,
+    IReadOnlyList<PlannedGrantFlagChange> ToUpdate)
+{
+    public static readonly AutoGrantPlan Empty = new(Array.Empty<PlannedGrantAdd>(), Array.Empty<PlannedGrantRemoval>(), Array.Empty<PlannedGrantFlagChange>());
+    public bool IsEmpty => ToAdd.Count == 0 && ToRemove.Count == 0 && ToUpdate.Count == 0;
+}
 
 public record GrantScope(
     int? ProjectId = null,

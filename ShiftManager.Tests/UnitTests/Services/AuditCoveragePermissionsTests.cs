@@ -389,7 +389,7 @@ public sealed class AuditCoveragePermissionsTests : IDisposable
     private DirectorsModel Directors(int actor = W.Admin)
     {
         var http = Http(actor);
-        var model = new DirectorsModel(Localizer(), _kit.Db, NullLogger<DirectorsModel>.Instance, _audit.Object)
+        var model = new DirectorsModel(Localizer(), _kit.Db, NullLogger<DirectorsModel>.Instance, ShiftManager.Tests.Helpers.RoleGuardWorld.AlwaysAdministrator(), _audit.Object)
         {
             PageContext = new PageContext { HttpContext = http }
         };

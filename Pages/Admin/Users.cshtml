@@ -616,7 +616,18 @@
                             <td>@(request.JobTypeName ?? "-")</td>
                             <td>
                                 <select name="RequestTemplateIds[@request.Id]" class="form-input" style="min-width: 120px;">
-                                    @foreach (var rt in Model.AssignableRoleTemplates)
+                                    @{
+                                        // When the applicant's requested role is not one this approver may hand out, do NOT silently
+                                        // default to the first (most senior) option: leave the choice open ("as requested" server-side).
+                                        var requestedIsOffered = Model.SelectableRoleTemplates.Any(rt => request.RequestedRoleTemplateId.HasValue
+                                            ? rt.Id == request.RequestedRoleTemplateId.Value
+                                            : rt.DerivedUserRole.HasValue && rt.DerivedUserRole.Value.ToString() == request.RequestedRole);
+                                    }
+                                    @if (!requestedIsOffered)
+                                    {
+                                        <option value="" selected="selected">@Localizer["Users_Membership_SelectRole"]</option>
+                                    }
+                                    @foreach (var rt in Model.SelectableRoleTemplates)
                                     {
                                         var isSelected = request.RequestedRoleTemplateId.HasValue
                                             ? rt.Id == request.RequestedRoleTemplateId.Value
@@ -782,7 +793,7 @@
                 <div class="filter-group">
                     <label>@Localizer["Role"]</label>
                     <select class="form-input" asp-for="NewRoleTemplateId" data-searchable>
-                        @foreach (var rt in Model.AssignableRoleTemplates)
+                        @foreach (var rt in Model.SelectableRoleTemplates)
                         {
                             <option value="@rt.Id" data-derived-role="@rt.DerivedUserRole">@RoleDisplayHelper.GetRoleDisplayName(Localizer, rt)</option>
                         }
@@ -852,6 +863,11 @@
         {
             <input type="hidden" name="FilterRole" value="@((int)Model.FilterRole.Value)" />
         }
+        @* Changing a filter keeps the search; it never carries CurrentPage, so the result always starts on page 1. *@
+        @if (!string.IsNullOrWhiteSpace(Model.UserSearch))
+        {
+            <input type="hidden" name="UserSearch" value="@Model.UserSearch" />
+        }
 
         <div class="filters-grid">
             <div class="filter-group">
@@ -907,13 +923,41 @@
         </div>
     </form>
 
-    <div style="margin-bottom: var(--space-3);">
+    @* The roster shows one page (PageSize rows), so the search is a GET to the server (UserSearch), which searches every authorised user
+       and pages the matches; filterUserTable only gives instant feedback on the rows already on screen. The form re-sends the active filters. *@
+    <form method="get" id="userSearchForm" role="search" style="margin-bottom: var(--space-3);">
+        <input type="hidden" name="FilterStatus" value="@((int)Model.FilterStatus)" />
+        @if (Model.FilterCompanyId.HasValue)
+        {
+            <input type="hidden" name="FilterCompanyId" value="@Model.FilterCompanyId" />
+        }
+        @if (Model.FilterRole.HasValue)
+        {
+            <input type="hidden" name="FilterRole" value="@((int)Model.FilterRole.Value)" />
+        }
+        @if (Model.UserFilterCompanyId.HasValue)
+        {
+            <input type="hidden" name="UserFilterCompanyId" value="@Model.UserFilterCompanyId" />
+        }
+        @if (Model.UserFilterRole.HasValue)
+        {
+            <input type="hidden" name="UserFilterRole" value="@((int)Model.UserFilterRole.Value)" />
+        }
+        @if (Model.UserFilterMoleculeId.HasValue)
+        {
+            <input type="hidden" name="UserFilterMoleculeId" value="@Model.UserFilterMoleculeId" />
+        }
+        @if (Model.UserFilterJobTypeId.HasValue)
+        {
+            <input type="hidden" name="UserFilterJobTypeId" value="@Model.UserFilterJobTypeId" />
+        }
         <label class="sr-only" for="userSearch">@Localizer["SearchUser"]</label>
-        <input type="text" id="userSearch" class="form-input"
+        <input type="text" id="userSearch" name="UserSearch" value="@Model.UserSearch" class="form-input"
                placeholder="@Localizer["SearchUserPlaceholder"]"
+               autocomplete="off"
                oninput="filterUserTable(this.value)"
                style="max-width: 300px;" />
-    </div>
+    </form>
 
     <div class="table-responsive">
     <table id="usersTable" class="data-table data-table--sticky-header data-table--sticky-col" style="min-width: 900px;">
@@ -1138,7 +1182,7 @@
                                 {
                                     <option value="" selected>-</option>
                                 }
-                                @foreach (var rt in Model.AssignableRoleTemplates)
+                                @foreach (var rt in Model.SelectableRoleTemplates)
                                 {
                                     <option value="@rt.Id" data-derived-role="@rt.DerivedUserRole" selected="@(u.RoleTemplateId == rt.Id)">@RoleDisplayHelper.GetRoleDisplayName(Localizer, rt)</option>
                                 }
@@ -1277,6 +1321,7 @@
                                                             data-company-id="@m.CompanyId"
                                                             data-company-name="@m.CompanyName"
                                                             data-role-template-id="@(m.RoleTemplateId?.ToString() ?? "")"
+                                                            data-role-template-name="@m.RoleName"
                                                             data-job-type-id="@(m.JobTypeId?.ToString() ?? "")"
                                                             data-does-shifts="@(m.DoesShifts ? "true" : "false")"
                                                             title="@Localizer["Users_Membership_EditTitle"]">
@@ -1320,10 +1365,12 @@
     @* Pagination controls for users *@
     @if (Model.TotalPages > 1)
     {
+        @* The pager links carry the search too, so page 2 of a search is page 2 of the matches. *@
+        var userSearchQuery = string.IsNullOrWhiteSpace(Model.UserSearch) ? "" : "&UserSearch=" + Uri.EscapeDataString(Model.UserSearch);
         <div style="display: flex; justify-content: center; align-items: center; gap: 1rem; margin-top: 1.5rem; padding: 1rem;">
             @if (Model.CurrentPage > 1)
             {
-                <a href="?CurrentPage=@(Model.CurrentPage - 1)@(Model.UserFilterCompanyId.HasValue ? $"&UserFilterCompanyId={Model.UserFilterCompanyId}" : "")@(Model.UserFilterRole.HasValue ? $"&UserFilterRole={(int)Model.UserFilterRole}" : "")@(Model.UserFilterMoleculeId.HasValue ? $"&UserFilterMoleculeId={Model.UserFilterMoleculeId}" : "")@(Model.UserFilterJobTypeId.HasValue ? $"&UserFilterJobTypeId={Model.UserFilterJobTypeId}" : "")"
+                <a href="?CurrentPage=@(Model.CurrentPage - 1)@(Model.UserFilterCompanyId.HasValue ? $"&UserFilterCompanyId={Model.UserFilterCompanyId}" : "")@(Model.UserFilterRole.HasValue ? $"&UserFilterRole={(int)Model.UserFilterRole}" : "")@(Model.UserFilterMoleculeId.HasValue ? $"&UserFilterMoleculeId={Model.UserFilterMoleculeId}" : "")@(Model.UserFilterJobTypeId.HasValue ? $"&UserFilterJobTypeId={Model.UserFilterJobTypeId}" : "")@userSearchQuery"
                    class="btn btn-secondary">← @Localizer["Pagination_Previous"]</a>
             }
             else
@@ -1337,7 +1384,7 @@
 
             @if (Model.CurrentPage < Model.TotalPages)
             {
-                <a href="?CurrentPage=@(Model.CurrentPage + 1)@(Model.UserFilterCompanyId.HasValue ? $"&UserFilterCompanyId={Model.UserFilterCompanyId}" : "")@(Model.UserFilterRole.HasValue ? $"&UserFilterRole={(int)Model.UserFilterRole}" : "")@(Model.UserFilterMoleculeId.HasValue ? $"&UserFilterMoleculeId={Model.UserFilterMoleculeId}" : "")@(Model.UserFilterJobTypeId.HasValue ? $"&UserFilterJobTypeId={Model.UserFilterJobTypeId}" : "")"
+                <a href="?CurrentPage=@(Model.CurrentPage + 1)@(Model.UserFilterCompanyId.HasValue ? $"&UserFilterCompanyId={Model.UserFilterCompanyId}" : "")@(Model.UserFilterRole.HasValue ? $"&UserFilterRole={(int)Model.UserFilterRole}" : "")@(Model.UserFilterMoleculeId.HasValue ? $"&UserFilterMoleculeId={Model.UserFilterMoleculeId}" : "")@(Model.UserFilterJobTypeId.HasValue ? $"&UserFilterJobTypeId={Model.UserFilterJobTypeId}" : "")@userSearchQuery"
                    class="btn btn-secondary">@Localizer["Pagination_Next"] →</a>
             }
             else
@@ -1437,7 +1484,7 @@
         <label for="addMembershipRole" style="display:block; margin-bottom:0.35rem;">@Localizer["Users_Membership_Role"]</label>
         <select id="addMembershipRole" name="roleTemplateId" class="form-input" data-searchable style="width:100%; margin-bottom:1rem;">
             <option value="">@Localizer["Users_Membership_SelectRole"]</option>
-            @foreach (var rt in Model.AssignableRoleTemplates)
+            @foreach (var rt in Model.SelectableRoleTemplates)
             {
                 <option value="@rt.Id">@RoleDisplayHelper.GetRoleDisplayName(Localizer, rt)</option>
             }
@@ -1480,7 +1527,7 @@
         <label for="editMembershipRole" style="display:block; margin-bottom:0.35rem;">@Localizer["Users_Membership_Role"]</label>
         <select id="editMembershipRole" name="roleTemplateId" class="form-input" style="width:100%; margin-bottom:1rem;">
             <option value="">@Localizer["Users_Membership_SelectRole"]</option>
-            @foreach (var rt in Model.AssignableRoleTemplates)
+            @foreach (var rt in Model.SelectableRoleTemplates)
             {
                 <option value="@rt.Id">@RoleDisplayHelper.GetRoleDisplayName(Localizer, rt)</option>
             }
@@ -1724,7 +1771,18 @@
                     companyIdField.value = btn.dataset.companyId;
                     userNameLabel.textContent = btn.dataset.userName + (btn.dataset.companyName ? ' — ' + btn.dataset.companyName : '');
                     // Pre-fill current values
-                    roleSelect.value = btn.dataset.roleTemplateId || '';
+                    // A membership role the signed-in user may not hand out is not in the list: keep it as an explicit option so
+                    // saving other fields leaves the role as it is (it would otherwise be posted blank and cleared).
+                    var currentRoleId = btn.dataset.roleTemplateId || '';
+                    roleSelect.querySelectorAll('option[data-current-role]').forEach(function (o) { o.remove(); });
+                    if (currentRoleId && !roleSelect.querySelector('option[value="' + currentRoleId + '"]')) {
+                        var keep = document.createElement('option');
+                        keep.value = currentRoleId;
+                        keep.textContent = btn.dataset.roleTemplateName || currentRoleId;
+                        keep.setAttribute('data-current-role', '1');
+                        roleSelect.appendChild(keep);
+                    }
+                    roleSelect.value = currentRoleId;
                     jobTypeSelect.value = btn.dataset.jobTypeId || '';
                     doesShiftsCb.checked = btn.dataset.doesShifts === 'true';
                     dlg.showModal();
@@ -2082,7 +2140,9 @@
             });
         })();
 
-        // Client-side user table search filter
+        // User table search: instant feedback on the rows already rendered, then the same term goes to the server (GET UserSearch), because
+        // the page holds only one page of the roster and a person on another page can only be found there. Enter submits at once.
+        var userSearchTimer = null;
         function filterUserTable(query) {
             var rows = document.querySelectorAll('#usersTable tbody tr');
             var q = query.toLowerCase();
@@ -2090,7 +2150,22 @@
                 var text = row.textContent.toLowerCase();
                 row.style.display = text.includes(q) ? '' : 'none';
             });
+            var input = document.getElementById('userSearch');
+            var form = document.getElementById('userSearchForm');
+            clearTimeout(userSearchTimer);
+            // defaultValue = the term the server already searched for; nothing to ask when the box still says that.
+            if (input && form && query.trim() !== input.defaultValue.trim()) {
+                userSearchTimer = setTimeout(function () { form.submit(); }, 500);
+            }
         }
+        (function () {
+            // Back in the box after the search reloaded the page, caret at the end, so typing can go on.
+            var input = document.getElementById('userSearch');
+            if (input && (input.defaultValue || new URLSearchParams(window.location.search).has('UserSearch'))) {
+                input.focus({ preventScroll: true });
+                input.setSelectionRange(input.value.length, input.value.length);
+            }
+        })();
 
         function toggleAllRequests(selectAllCheckbox) {
             const checkboxes = document.querySelectorAll('.request-checkbox');

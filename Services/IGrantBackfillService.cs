@@ -53,6 +53,16 @@ public sealed class BackfillReport
     /// look like it had failed.</summary>
     public int UsersWithScopeMismatch { get; set; }
     public int TotalScopeMismatchRows { get; set; }
+
+    /// <summary>Stale rows Execute will DELETE (the template no longer expects them, e.g. after its scope was narrowed).
+    /// The earlier preview never mentioned removals, so a narrowing looked like "nothing to do" while Execute deleted rows.</summary>
+    public int UsersWithRowsToRemove { get; set; }
+    public int TotalRowsToRemove { get; set; }
+
+    /// <summary>Rows the template still expects whose "can use" / "can give" flags Execute will bring in line.</summary>
+    public int UsersWithFlagChanges { get; set; }
+    public int TotalFlagChanges { get; set; }
+
     public List<BackfillReportEntry> Entries { get; set; } = new();
 }
 
@@ -72,6 +82,14 @@ public sealed class BackfillReportEntry
     /// <summary>Grant keys the user holds at the wrong scope; Execute will re-scope these.</summary>
     public int ScopeMismatchCount { get; set; }
     public List<string> ScopeMismatchGrantKeys { get; set; } = new();
+
+    /// <summary>Stale rows that will be removed, and the grant keys they belong to.</summary>
+    public int RowsToRemoveCount { get; set; }
+    public List<string> RowsToRemoveGrantKeys { get; set; } = new();
+
+    /// <summary>Rows whose flags (can use / can give) will be updated, and the grant keys they belong to.</summary>
+    public int FlagChangeCount { get; set; }
+    public List<string> FlagChangeGrantKeys { get; set; } = new();
 }
 
 /// <summary>Per-user surplus entry — auto-grants no longer in their template.</summary>
@@ -107,6 +125,9 @@ public sealed class BackfillResult
     /// <summary>Superseded rows removed. Reported separately because a RE-SCOPE removes one row and
     /// adds another: netting them (rows-after minus rows-before) reported a real change as zero.</summary>
     public int TotalGrantsRemoved { get; set; }
+
+    /// <summary>Rows kept in place whose "can use" / "can give" flags were brought in line with the template.</summary>
+    public int TotalGrantsUpdated { get; set; }
 
     public int UsersFailed { get; set; }
     public List<string> Errors { get; set; } = new();

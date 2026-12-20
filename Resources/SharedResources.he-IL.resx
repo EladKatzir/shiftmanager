@@ -9036,7 +9036,7 @@
     <value>גישה לדף הבית של מנהל</value>
   </data>
   <data name="Grant_ManagerHomeAccess_Desc" xml:space="preserve">
-    <value>גישה ללוח הבקרה של מנהל</value>
+    <value>פותח את אזור המנהל: ניהול ← משתמשים, אישורים, תבניות, תוכניות, יומן הביקורת ודף הבית של מנהל. בלעדיה אדם אינו יכול לפתוח את העמודים האלה, יהיו לו אילו הרשאות שיהיו; היא גם מגבילה אילו תפקידים הוא יכול להעניק.</value>
   </data>
   <data name="Grant_ViewCompanyCalendar" xml:space="preserve">
     <value>צפייה בלוח השנה של הדסק</value>
@@ -15822,7 +15822,7 @@
   <data name="Grants_BackfillReportGrants" xml:space="preserve"><value>שורות הרשאה</value></data>
   <data name="Grants_BackfillReportDetails" xml:space="preserve"><value>הצג משתמשים מושפעים</value></data>
   <data name="Grants_BackfillExecute" xml:space="preserve"><value>בצע מילוי כעת</value></data>
-  <data name="Grants_BackfillConfirm" xml:space="preserve"><value>להחיל הרשאות אוטומטיות חסרות על כל המשתמשים בתבנית(ות) שנבחרו? הפעולה נרשמת ביומן אך אינה ניתנת לביטול סלקטיבי.</value></data>
+  <data name="Grants_BackfillConfirm" xml:space="preserve"><value>להחיל את "{0}" על כל מי שמחזיק בו? הפעולה מוסיפה הרשאות חסרות, משנה היקף של הרשאות שמוחזקות בהיקף אחר ומסירה הרשאות שהתפקיד כבר אינו מצפה להן. מומלץ להריץ קודם בדיקה.</value></data>
   <data name="Grants_SurplusReportUsersWith" xml:space="preserve"><value>משתמשים עם</value></data>
   <data name="ThemePicker_Title" xml:space="preserve"><value>מראה</value></data>
   <data name="ThemePicker_Close" xml:space="preserve"><value>סגור</value></data>
@@ -19092,5 +19092,482 @@
   </data>
   <data name="AuditEntity_Multiple" xml:space="preserve">
     <value>מספר סוגים</value>
+  </data>
+  <data name="Error_GrantScopeOutsideYourReach" xml:space="preserve">
+    <value>ניתן להעניק הרשאה זו רק בתחום הארגוני שבו היא קיימת ברשותך.</value>
+  </data>
+  <data name="Error_CannotGrantRightToGive" xml:space="preserve">
+    <value>ניתן לאפשר למישהו להעביר הרשאה הלאה רק אם מותר לך להעבירה בעצמך.</value>
+  </data>
+  <data name="Error_RoleScopeOutsideYourReach" xml:space="preserve">
+    <value>ניתן להקצות תפקיד רק בתחום הארגוני שאתה אחראי עליו.</value>
+  </data>
+  <data name="Error_CannotAssignSeniorRole" xml:space="preserve">
+    <value>ניתן להעניק רק תפקיד ברמת התפקיד שלך או נמוכה ממנה.</value>
+  </data>
+  <data name="Grant_ViewShifts" xml:space="preserve">
+    <value>צפייה במשמרות</value>
+  </data>
+  <data name="Grant_ViewShifts_Desc" xml:space="preserve">
+    <value>צפייה בלוחות המשמרות (יום, שבוע, חודש, טבלה וצוות) בחלק הארגון שבו ההרשאה הוענקה.</value>
+  </data>
+  <data name="Grant_ViewAllShifts" xml:space="preserve">
+    <value>צפייה בכל המשמרות</value>
+  </data>
+  <data name="Grant_ViewAllShifts_Desc" xml:space="preserve">
+    <value>בלוח הצוות, צפייה במשמרות של כל הדסקים ולא רק של הדסק שלך.</value>
+  </data>
+  <data name="Grant_EditShiftPrograms" xml:space="preserve">
+    <value>עריכת תוכניות משמרות</value>
+  </data>
+  <data name="Grant_EditShiftPrograms_Desc" xml:space="preserve">
+    <value>שינוי תוכניות משמרות קיימות (לוחות זמנים חוזרים) בעמוד התוכניות של הבעלים.</value>
+  </data>
+  <data name="Grant_CreateShiftPrograms" xml:space="preserve">
+    <value>יצירת תוכניות משמרות</value>
+  </data>
+  <data name="Grant_CreateShiftPrograms_Desc" xml:space="preserve">
+    <value>הוספת תוכניות משמרות חדשות בעמוד התוכניות של הבעלים.</value>
+  </data>
+  <data name="Grant_DeleteShiftPrograms" xml:space="preserve">
+    <value>מחיקת תוכניות משמרות</value>
+  </data>
+  <data name="Grant_DeleteShiftPrograms_Desc" xml:space="preserve">
+    <value>הסרת תוכניות משמרות בעמוד התוכניות של הבעלים.</value>
+  </data>
+  <data name="Grant_EditShiftTypes" xml:space="preserve">
+    <value>עריכת סוגי משמרות</value>
+  </data>
+  <data name="Grant_EditShiftTypes_Desc" xml:space="preserve">
+    <value>שינוי סוג משמרת (שם, שעות והגדרות) עבור הדסקים שבאחריותך.</value>
+  </data>
+  <data name="Grant_CreateShiftTypes" xml:space="preserve">
+    <value>יצירת סוגי משמרות</value>
+  </data>
+  <data name="Grant_CreateShiftTypes_Desc" xml:space="preserve">
+    <value>הוספת סוגי משמרות חדשים בעמוד התבניות של הבעלים.</value>
+  </data>
+  <data name="Grant_ViewDuties" xml:space="preserve">
+    <value>צפייה בכוננויות</value>
+  </data>
+  <data name="Grant_ViewDuties_Desc" xml:space="preserve">
+    <value>צפייה בשורות הכוננות בלוחות ובעמוד הכוננות.</value>
+  </data>
+  <data name="Grant_AssignHakamDuties_Desc" xml:space="preserve">
+    <value>שיבוץ אנשים לכוננות חק״מכו.</value>
+  </data>
+  <data name="Grant_AssignKatzinDuties_Desc" xml:space="preserve">
+    <value>שיבוץ אנשים לכוננות קצין.</value>
+  </data>
+  <data name="Grant_ViewChores" xml:space="preserve">
+    <value>צפייה במטלות</value>
+  </data>
+  <data name="Grant_ViewChores_Desc" xml:space="preserve">
+    <value>צפייה בלוח המטלות ובמטלות בתצוגות יום, שבוע וחודש.</value>
+  </data>
+  <data name="Grant_AssignChores_Desc" xml:space="preserve">
+    <value>שיבוץ אנשים למטלות, והעברה, מחיקה או שחזור של מטלות.</value>
+  </data>
+  <data name="Grant_EditChoreTypes" xml:space="preserve">
+    <value>עריכת סוגי מטלות</value>
+  </data>
+  <data name="Grant_EditChoreTypes_Desc" xml:space="preserve">
+    <value>יצירה ושינוי של סוגי מטלות ותבניות מטלות.</value>
+  </data>
+  <data name="Grant_ApproveVacations" xml:space="preserve">
+    <value>אישור חופשות</value>
+  </data>
+  <data name="Grant_ApproveVacations_Desc" xml:space="preserve">
+    <value>אישור או דחייה של בקשות חופשה, וקביעה כמאשר בכללי אישור.</value>
+  </data>
+  <data name="Grant_RequestSwap" xml:space="preserve">
+    <value>בקשת החלפת משמרת</value>
+  </data>
+  <data name="Grant_RequestSwap_Desc" xml:space="preserve">
+    <value>בקשה מעמית להחליף אחת מהמשמרות שלך.</value>
+  </data>
+  <data name="Grant_ApproveSwaps" xml:space="preserve">
+    <value>אישור החלפות משמרות</value>
+  </data>
+  <data name="Grant_ApproveSwaps_Desc" xml:space="preserve">
+    <value>אישור או דחייה של בקשות להחלפת משמרות.</value>
+  </data>
+  <data name="Grant_ViewGrants" xml:space="preserve">
+    <value>צפייה בהרשאות</value>
+  </data>
+  <data name="Grant_ViewGrants_Desc" xml:space="preserve">
+    <value>צפייה במי שמחזיק באיזו הרשאה (מפת ההרשאות ורשימת ההרשאות).</value>
+  </data>
+  <data name="Grant_AssignGrants" xml:space="preserve">
+    <value>מתן הרשאות</value>
+  </data>
+  <data name="Grant_AssignGrants_Desc" xml:space="preserve">
+    <value>מתן הרשאה לאדם, רק בחלק הארגון שבו אתה עצמך מחזיק בהרשאה, ולעולם לא למי שבכיר ממך.</value>
+  </data>
+  <data name="Grant_RevokeGrants" xml:space="preserve">
+    <value>שלילת הרשאות</value>
+  </data>
+  <data name="Grant_RevokeGrants_Desc" xml:space="preserve">
+    <value>הסרת הרשאה מאדם.</value>
+  </data>
+  <data name="Grant_AssignRoles" xml:space="preserve">
+    <value>מתן ושלילת תפקידים</value>
+  </data>
+  <data name="Grant_AssignRoles_Desc" xml:space="preserve">
+    <value>מתן תפקיד לאדם או שלילתו, ושיבוץ מנהלים לדסקים. רק בדסקים שבאחריותך, לעולם לא למי שבכיר ממך, ורק תפקידים שהתפקיד שלך רשאי להעניק.</value>
+  </data>
+  <data name="Grant_ViewHierarchy" xml:space="preserve">
+    <value>צפייה במבנה הארגון</value>
+  </data>
+  <data name="Grant_ViewHierarchy_Desc" xml:space="preserve">
+    <value>צפייה בעץ הפרויקט, האזורים, המולקולות והדסקים בניהול ← ארגון.</value>
+  </data>
+  <data name="Grant_EditCompany" xml:space="preserve">
+    <value>עריכת דסקים</value>
+  </data>
+  <data name="Grant_EditCompany_Desc" xml:space="preserve">
+    <value>הוספת דסק, שינוי שמו, העברתו למולקולה אחרת או מחיקתו. רק דסקים שבאחריותך; העברה דורשת גם את ההרשאה במולקולת היעד.</value>
+  </data>
+  <data name="Grant_EditMolecule" xml:space="preserve">
+    <value>עריכת מולקולות</value>
+  </data>
+  <data name="Grant_EditMolecule_Desc" xml:space="preserve">
+    <value>שינוי פרטי מולקולה בניהול ← ארגון ← מולקולות.</value>
+  </data>
+  <data name="Grant_EditArea" xml:space="preserve">
+    <value>עריכת אזורים ופרויקטים</value>
+  </data>
+  <data name="Grant_EditArea_Desc" xml:space="preserve">
+    <value>שינוי פרטי אזורים ופרויקטים בניהול ← ארגון.</value>
+  </data>
+  <data name="Grant_ManageShiftGroupings" xml:space="preserve">
+    <value>ניהול קבוצות משמרות</value>
+  </data>
+  <data name="Grant_ManageShiftGroupings_Desc" xml:space="preserve">
+    <value>יצירה ועריכה של קבוצות משמרות בניהול ← ארגון.</value>
+  </data>
+  <data name="Grant_ManageJobTypes" xml:space="preserve">
+    <value>ניהול סוגי תפקידים</value>
+  </data>
+  <data name="Grant_ManageJobTypes_Desc" xml:space="preserve">
+    <value>יצירה ועריכה של סוגי תפקידים בניהול ← ארגון.</value>
+  </data>
+  <data name="Grant_ManageDepartments" xml:space="preserve">
+    <value>ניהול מחלקות</value>
+  </data>
+  <data name="Grant_ManageDepartments_Desc" xml:space="preserve">
+    <value>יצירה ועריכה של מחלקות בניהול ← ארגון.</value>
+  </data>
+  <data name="Grant_ViewSettings" xml:space="preserve">
+    <value>צפייה בהגדרות</value>
+  </data>
+  <data name="Grant_ViewSettings_Desc" xml:space="preserve">
+    <value>פתיחת עמודי ההגדרות.</value>
+  </data>
+  <data name="Grant_EditCompanySettings" xml:space="preserve">
+    <value>עריכת הגדרות דסק</value>
+  </data>
+  <data name="Grant_EditCompanySettings_Desc" xml:space="preserve">
+    <value>שינוי ההגדרות של דסק.</value>
+  </data>
+  <data name="Grant_EditMoleculeSettings" xml:space="preserve">
+    <value>עריכת הגדרות מולקולה</value>
+  </data>
+  <data name="Grant_EditMoleculeSettings_Desc" xml:space="preserve">
+    <value>שינוי ההגדרות של מולקולה.</value>
+  </data>
+  <data name="Grant_ViewAnalytics" xml:space="preserve">
+    <value>צפייה באנליטיקה</value>
+  </data>
+  <data name="Grant_ViewAnalytics_Desc" xml:space="preserve">
+    <value>צפייה בבלוקי האנליטיקה בתצוגות יום, שבוע וחודש.</value>
+  </data>
+  <data name="Grant_ConfigureEmailSettings" xml:space="preserve">
+    <value>הגדרת דואר אלקטרוני</value>
+  </data>
+  <data name="Grant_ConfigureEmailSettings_Desc" xml:space="preserve">
+    <value>שינוי הגדרות שליחת הדואר האלקטרוני בעמוד הדואר של הבעלים.</value>
+  </data>
+  <data name="Grant_AdminAccess" xml:space="preserve">
+    <value>מנהל מערכת</value>
+  </data>
+  <data name="Grant_AdminAccess_Desc" xml:space="preserve">
+    <value>מנהל מערכת: מחליף את ההרשאה הספציפית בכשלושים בדיקות באפליקציה ופוטר מהגבלות הדרגה בניהול משתמשים. הוא אינו מחליף כל הרשאה, ולכן יש להעניק גם את ההרשאות הספציפיות. יש לתת אותו רק למי שמנהל את המערכת.</value>
+  </data>
+  <data name="Grant_SystemConfiguration" xml:space="preserve">
+    <value>תצורת מערכת</value>
+  </data>
+  <data name="Grant_SystemConfiguration_Desc" xml:space="preserve">
+    <value>פתיחת עמודי המערכת: דגלי תכונות, מחזור חיי נתונים, מסוף מסד נתונים, משימות הקמה, כללי אישור ועוד.</value>
+  </data>
+  <data name="Grant_ManageApiKeys" xml:space="preserve">
+    <value>ניהול מפתחות API</value>
+  </data>
+  <data name="Grant_ManageApiKeys_Desc" xml:space="preserve">
+    <value>יצירה וביטול של מפתחות API בהגדרות שלי.</value>
+  </data>
+  <data name="Grant_ManageJoinRequests" xml:space="preserve">
+    <value>ניהול בקשות הצטרפות</value>
+  </data>
+  <data name="Grant_ManageJoinRequests_Desc" xml:space="preserve">
+    <value>קובע אילו דסקים ואילו אנשים מופיעים בניהול ← משתמשים, ואילו בקשות הצטרפות ניתן לאשר או לדחות.</value>
+  </data>
+  <data name="Grant_EditCompanyUsers" xml:space="preserve">
+    <value>עריכת משתמשי דסק</value>
+  </data>
+  <data name="Grant_EditCompanyUsers_Desc" xml:space="preserve">
+    <value>יצירת אנשים בדסק, שינוי פרופיל, סוג תפקיד, השתתפות, תפקיד, שיוך לדסק וסיסמה, שחרור נעילה, העברה או השבתה שלהם. רק אנשים ברמה שלך או נמוכה ממנה.</value>
+  </data>
+  <data name="Grant_ManageAnnouncements" xml:space="preserve">
+    <value>ניהול הודעות</value>
+  </data>
+  <data name="Grant_ManageAnnouncements_Desc" xml:space="preserve">
+    <value>כתיבה ופרסום של הודעות.</value>
+  </data>
+  <data name="Grant_ViewSystemAlerts" xml:space="preserve">
+    <value>צפייה בהתראות מערכת</value>
+  </data>
+  <data name="Grant_ViewSystemAlerts_Desc" xml:space="preserve">
+    <value>צפייה בבאנר התראות המערכת.</value>
+  </data>
+  <data name="Grant_ViewAllAreas" xml:space="preserve">
+    <value>צפייה בכל האזורים</value>
+  </data>
+  <data name="Grant_ViewAllAreas_Desc" xml:space="preserve">
+    <value>בלוח הכוננות ובהערות הלוח, צפייה בכל האזורים ולא רק באזור שלך.</value>
+  </data>
+  <data name="Grant_ManageOnDuty_Desc" xml:space="preserve">
+    <value>שיבוץ אנשים לכוננות וניהול סבב הכוננות.</value>
+  </data>
+  <data name="Grant_ReorderHierarchy" xml:space="preserve">
+    <value>סידור מחדש של מבנה הארגון</value>
+  </data>
+  <data name="Grant_ReorderHierarchy_Desc" xml:space="preserve">
+    <value>הזזה וסידור מחדש של פריטים בעץ הארגון בגרירה.</value>
+  </data>
+  <data name="Grants_NotChecked_Chip" xml:space="preserve">
+    <value>אין בדיקה שמשתמשת בהרשאה</value>
+  </data>
+  <data name="Grants_NotChecked_Hint" xml:space="preserve">
+    <value>אף עמוד או שירות באפליקציה אינו בודק הרשאה זו, ולכן מתן או הסרה שלה אינם משנים דבר בינתיים.</value>
+  </data>
+  <data name="Grants_Customized_Chip" xml:space="preserve">
+    <value>שונה על ידך</value>
+  </data>
+  <data name="Grants_Customized_Hint" xml:space="preserve">
+    <value>שינית שורה זו, ולכן הפעלה מחדש משאירה את הערך שלך. ‘שחזור ברירות מחדל’ מחזיר את הערך המקורי.</value>
+  </data>
+  <data name="Grants_Effect_Label" xml:space="preserve">
+    <value>חל על</value>
+  </data>
+  <data name="Grants_Effect_OwnJobType" xml:space="preserve">
+    <value>רק על סוג התפקיד של האדם עצמו</value>
+  </data>
+  <data name="Grants_Effect_AnyJobType" xml:space="preserve">
+    <value>כל סוג תפקיד</value>
+  </data>
+  <data name="Grants_Effect_TargetJobType" xml:space="preserve">
+    <value>סוג תפקיד: {0}</value>
+  </data>
+  <data name="Grants_UnsafeCombo" xml:space="preserve">
+    <value>זהירות: מסכים שמחליטים לפי דסק (כמו רשימת המשתמשים) מתעלמים מ-‘רק סוג התפקיד של האדם’, ומסכים אחרים מתחשבים בו. בחרו בדסק של האדם, או בטלו את ‘רק סוג התפקיד של האדם’.</value>
+  </data>
+  <data name="RoleTemplates_ScopeMode_SameAsRole" xml:space="preserve">
+    <value>הדסק של האדם</value>
+  </data>
+  <data name="RoleTemplates_ScopeMode_ExpandToMolecule" xml:space="preserve">
+    <value>כל הדסקים של המולקולה של האדם</value>
+  </data>
+  <data name="RoleTemplates_ScopeMode_ExpandToArea" xml:space="preserve">
+    <value>כל המולקולות של האזור של האדם</value>
+  </data>
+  <data name="RoleTemplates_ScopeMode_Custom" xml:space="preserve">
+    <value>כל מה שברמות של האדם (עלול להיות רחב מאוד)</value>
+  </data>
+  <data name="RoleTemplates_ScopeMode_ExpandToProject" xml:space="preserve">
+    <value>כל הפרויקט</value>
+  </data>
+  <data name="RoleTemplates_SaveNote" xml:space="preserve">
+    <value>שינויים בלשונית זו נשמרים מיד. הם חלים מיד על אנשים חדשים. אנשים שכבר מחזיקים בתפקיד יקבלו אותם בכניסה הבאה שלהם, או כשתריץ מילוי עבור התבנית (מרכז בעלים ← הרשאות ← מילוי הרשאות אוטומטיות מתבנית ← בצע מילוי כעת). שורות המסומנות ‘שונה על ידך’ נשארות כפי שהן גם אחרי הפעלה מחדש.</value>
+  </data>
+  <data name="RoleTemplates_RestoreDefaults" xml:space="preserve">
+    <value>שחזור ברירות מחדל</value>
+  </data>
+  <data name="RoleTemplates_RestoreConfirmTitle" xml:space="preserve">
+    <value>לשחזר את ברירות המחדל?</value>
+  </data>
+  <data name="RoleTemplates_RestoreConfirmBody" xml:space="preserve">
+    <value>כל הרשאה מובנית של תפקיד זה חוזרת להיקף ולהגדרות שבהם סופקה, והרשאה מובנית שהסרת חוזרת. הרשאות שהוספת בעצמך נשארות. אנשים שכבר מחזיקים בתפקיד שומרים על מה שיש להם עד הכניסה הבאה או עד מילוי.</value>
+  </data>
+  <data name="RoleTemplates_RestoreDone" xml:space="preserve">
+    <value>ברירות המחדל שוחזרו: {0} שונו, {1} הוחזרו.</value>
+  </data>
+  <data name="RoleTemplates_RestoreNothing" xml:space="preserve">
+    <value>אין מה לשחזר: התפקיד כבר תואם את ברירות המחדל.</value>
+  </data>
+  <data name="Grant_RemoveConfirmTitle" xml:space="preserve">
+    <value>להסיר הרשאה זו?</value>
+  </data>
+  <data name="Grant_RemoveConfirmNote" xml:space="preserve">
+    <value>היא תישאר מוסרת גם אחרי הפעלה מחדש. ‘שחזור ברירות מחדל’ מחזיר הרשאות מובנות.</value>
+  </data>
+  <data name="Grants_BackfillReportRemove" xml:space="preserve">
+    <value>יוסרו: {1} שורות הרשאה ({0} משתמשים) שהתפקיד כבר אינו מצפה להן.</value>
+  </data>
+  <data name="Grants_BackfillReportFlags" xml:space="preserve">
+    <value>יעודכנו דגלי שימוש/מתן: {1} שורות הרשאה ({0} משתמשים).</value>
+  </data>
+  <data name="RoleTemplates_AddNewGrant" xml:space="preserve">
+    <value>הוספת הרשאה לתפקיד</value>
+  </data>
+  <data name="RoleTemplates_GrantType" xml:space="preserve">
+    <value>הרשאה</value>
+  </data>
+  <data name="RoleTemplates_TargetJobType" xml:space="preserve">
+    <value>סוג תפקיד</value>
+  </data>
+  <data name="RoleTemplates_UseOwnJobType" xml:space="preserve">
+    <value>רק סוג התפקיד של האדם</value>
+  </data>
+  <data name="None" xml:space="preserve">
+    <value>ללא</value>
+  </data>
+  <data name="Grant_EditDutyPrograms" xml:space="preserve">
+    <value>עריכת תוכניות כוננות</value>
+  </data>
+  <data name="Grant_CreateChoreTypes" xml:space="preserve">
+    <value>יצירת סוגי מטלות</value>
+  </data>
+  <data name="Grant_ViewVacations" xml:space="preserve">
+    <value>צפייה בחופשות</value>
+  </data>
+  <data name="Grant_RequestVacation" xml:space="preserve">
+    <value>בקשת חופשה</value>
+  </data>
+  <data name="Grant_OverrideVacationLimits" xml:space="preserve">
+    <value>עקיפת מגבלות חופשה</value>
+  </data>
+  <data name="Grant_InitiateSwap" xml:space="preserve">
+    <value>יצירת החלפת משמרת</value>
+  </data>
+  <data name="Grant_ViewUsers" xml:space="preserve">
+    <value>צפייה במשתמשים</value>
+  </data>
+  <data name="Grant_EditUsers" xml:space="preserve">
+    <value>עריכת משתמשים</value>
+  </data>
+  <data name="Grant_CreateUsers" xml:space="preserve">
+    <value>יצירת משתמשים</value>
+  </data>
+  <data name="Grant_DeactivateUsers" xml:space="preserve">
+    <value>השבתת משתמשים</value>
+  </data>
+  <data name="Grant_ResetPasswords" xml:space="preserve">
+    <value>איפוס סיסמאות</value>
+  </data>
+  <data name="Grant_AssignJobTypes" xml:space="preserve">
+    <value>שיוך סוגי תפקידים</value>
+  </data>
+  <data name="Grant_ViewAllUsers" xml:space="preserve">
+    <value>צפייה בכל המשתמשים</value>
+  </data>
+  <data name="Grant_CreateCompany" xml:space="preserve">
+    <value>יצירת דסקים</value>
+  </data>
+  <data name="Grant_CreateMolecule" xml:space="preserve">
+    <value>יצירת מולקולות</value>
+  </data>
+  <data name="Grant_EditAreaSettings" xml:space="preserve">
+    <value>עריכת הגדרות אזור</value>
+  </data>
+  <data name="Grant_ViewReports" xml:space="preserve">
+    <value>צפייה בדוחות</value>
+  </data>
+  <data name="Grant_ExportData" xml:space="preserve">
+    <value>ייצוא נתונים</value>
+  </data>
+  <data name="Grant_SendNotifications" xml:space="preserve">
+    <value>שליחת התראות</value>
+  </data>
+  <data name="Grant_ViewAuditLog" xml:space="preserve">
+    <value>צפייה ביומן הביקורת</value>
+  </data>
+  <data name="Grant_ViewCompanyUsers" xml:space="preserve">
+    <value>צפייה במשתמשי דסק</value>
+  </data>
+  <data name="GrantCategory_Shift" xml:space="preserve">
+    <value>משמרות</value>
+  </data>
+  <data name="GrantCategory_Duty" xml:space="preserve">
+    <value>כוננויות</value>
+  </data>
+  <data name="GrantCategory_Chore" xml:space="preserve">
+    <value>מטלות</value>
+  </data>
+  <data name="GrantCategory_Vacation" xml:space="preserve">
+    <value>חופשות</value>
+  </data>
+  <data name="GrantCategory_Swap" xml:space="preserve">
+    <value>החלפות</value>
+  </data>
+  <data name="GrantCategory_UserManagement" xml:space="preserve">
+    <value>ניהול משתמשים</value>
+  </data>
+  <data name="GrantCategory_GrantManagement" xml:space="preserve">
+    <value>הרשאות ותפקידים</value>
+  </data>
+  <data name="GrantCategory_Hierarchy" xml:space="preserve">
+    <value>מבנה הארגון</value>
+  </data>
+  <data name="GrantCategory_Settings" xml:space="preserve">
+    <value>הגדרות</value>
+  </data>
+  <data name="GrantCategory_Analytics" xml:space="preserve">
+    <value>אנליטיקה</value>
+  </data>
+  <data name="GrantCategory_Email" xml:space="preserve">
+    <value>דואר אלקטרוני</value>
+  </data>
+  <data name="GrantCategory_System" xml:space="preserve">
+    <value>מערכת</value>
+  </data>
+  <data name="GrantCategory_Custom" xml:space="preserve">
+    <value>אחר</value>
+  </data>
+  <data name="RoleTemplates_AlreadyAssigned" xml:space="preserve">
+    <value>כבר משויכת</value>
+  </data>
+  <data name="RoleTemplates_CanOwn_Hint" xml:space="preserve">
+    <value>האדם יכול להשתמש בהרשאה בעצמו.</value>
+  </data>
+  <data name="RoleTemplates_CanGive_Hint" xml:space="preserve">
+    <value>האדם יכול גם להעניק את ההרשאה לאחרים, בתוך התחום שלו.</value>
+  </data>
+  <data name="RoleTemplates_ApplyToHolders" xml:space="preserve">
+    <value>החלה על המחזיקים הנוכחיים…</value>
+  </data>
+  <data name="RoleTemplates_ScopeIgnored" xml:space="preserve">
+    <value>חל בכל מקום: האפליקציה אינה משתמשת בהיקף של הרשאה זו.</value>
+  </data>
+  <data name="Grant_RemoveConfirmHolders" xml:space="preserve">
+    <value>אנשים שכבר מחזיקים בה יאבדו אותה בכניסה הבאה שלהם, או כשתריץ מילוי עבור תפקיד זה.</value>
+  </data>
+  <data name="Grants_Effect_OwnJobTypeNone" xml:space="preserve">
+    <value>רק סוג התפקיד של האדם (לאדם ללא סוג תפקיד מוענקים כל הסוגים)</value>
+  </data>
+  <data name="Grants_BackfillReportRescopeLine" xml:space="preserve">
+    <value>ישונה היקף: {1} שורות הרשאה ({0} משתמשים).</value>
+  </data>
+  <data name="Grants_BackfillEntryCounts" xml:space="preserve">
+    <value>{0} להוספה, {1} לשינוי היקף, {2} להסרה, {3} עדכוני דגלים</value>
+  </data>
+  <data name="Grants_BackfillLegend" xml:space="preserve">
+    <value>מתחת לכל אדם: ↻ שינוי היקף · − הסרה · ≈ עדכון דגלים. השורה הראשונה מפרטת הרשאות להוספה.</value>
+  </data>
+  <data name="Grants_BackfillConfirmTitle" xml:space="preserve">
+    <value>להחיל על המחזיקים הנוכחיים?</value>
+  </data>
+  <data name="Grants_AddUserMgmtGrantsWarn" xml:space="preserve">
+    <value>שימו לב: אף אחת משבע ההרשאות האלה אינה נבדקת היום באפליקציה, ולכן הוספתן אינה משנה דבר. מי רואה ועורך משתמשים נקבע לפי ManageJoinRequests ו-EditCompanyUsers בתבנית התפקיד.</value>
   </data>
 </root>

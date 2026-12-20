@@ -159,6 +159,10 @@ public partial class UsersModel : LocalizedPageModel
     // Template-based assignable roles (dynamic from DB)
     public List<RoleTemplate> AssignableRoleTemplates { get; set; } = new();
 
+    /// <summary>The subset of <see cref="AssignableRoleTemplates"/> the signed-in user may actually hand out (role-type authority AND
+    /// rank). The dropdowns list this, so nobody is offered a role the server would refuse; display lookups keep the wider list.</summary>
+    public List<RoleTemplate> SelectableRoleTemplates { get; set; } = new();
+
     // Filter parameters for join requests
     [BindProperty(SupportsGet = true)]
     public JoinRequestStatus FilterStatus { get; set; } = JoinRequestStatus.Pending;
@@ -188,6 +192,11 @@ public partial class UsersModel : LocalizedPageModel
 
     [BindProperty(SupportsGet = true)]
     public int? UserFilterJobTypeId { get; set; }
+
+    /// <summary>Free-text search over the users this admin may already see. Applied server-side, before pagination, because the page renders only
+    /// <see cref="PageSize"/> rows: a client-only filter can never find a person who sits on another page.</summary>
+    [BindProperty(SupportsGet = true)]
+    public string? UserSearch { get; set; }
 
     [BindProperty, EmailAddress] public string NewEmail { get; set; } = string.Empty;
     [BindProperty] public string NewDisplayName { get; set; } = string.Empty;
@@ -544,6 +553,10 @@ public partial class UsersModel : LocalizedPageModel
         }
         AssignableRoleTemplates = filteredTemplates;
 
+        // Dropdowns offer only what the server will accept: the same role-type + rank rule every create/approve/membership path enforces.
+        _ = int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var selectableActorId);
+        SelectableRoleTemplates = await RoleRankGuard.FilterAssignableAsync(_db, _grantService, _directorService, selectableActorId, AssignableRoleTemplates);
+
         // Load existing users with filters
         IQueryable<AppUser> usersQuery;
         if (IsOwner)
@@ -876,8 +889,19 @@ public partial class UsersModel : LocalizedPageModel
             }
         }
 
+        // Search runs on the list built above, i.e. only on people this admin is already allowed to see (it narrows, it never widens),
+        // and BEFORE the count and the paging: the total, the page count and the pager links all describe the matches, on every page.
+        var searchTerm = UserSearch?.Trim();
+        if (!string.IsNullOrEmpty(searchTerm))
+        {
+            userList = userList.Where(u => MatchesUserSearch(u, searchTerm)).ToList();
+        }
+
         // Get total count for pagination
         TotalUsers = userList.Count;
+
+        // A stale page number (bookmark, or a search that shrank the list) shows the last page instead of an empty table.
+        CurrentPage = Math.Clamp(CurrentPage, 1, Math.Max(1, TotalPages));
 
         // Apply pagination
         Users = userList
@@ -902,6 +926,19 @@ public partial class UsersModel : LocalizedPageModel
                 .ToList();
         }
     }
+
+    /// <summary>The columns the search box covers (the placeholder promises name or e-mail; the company, job type and department columns are a courtesy,
+    /// as are the other companies of a multi-company user). Case-insensitive, ordinal, like the box's former in-page filter.</summary>
+    private static bool MatchesUserSearch(UserVM u, string term) =>
+        ContainsText(u.DisplayName, term)
+        || ContainsText(u.Email, term)
+        || ContainsText(u.CompanyName, term)
+        || ContainsText(u.JobTypeName, term)
+        || ContainsText(u.DepartmentName, term)
+        || (u.Memberships?.Any(m => ContainsText(m.CompanyName, term) || ContainsText(m.JobTypeName, term)) ?? false);
+
+    private static bool ContainsText(string? haystack, string term) =>
+        haystack != null && haystack.Contains(term, StringComparison.OrdinalIgnoreCase);
 
     public async Task<IActionResult> OnPostAddAsync()
     {
@@ -1049,6 +1086,19 @@ public partial class UsersModel : LocalizedPageModel
             }
             var roleTemplateKey = MapUserRoleToRoleTemplateKey(targetRole, jobTypeName);
             roleTemplate = await _roleService.GetRoleTemplateByKeyAsync(roleTemplateKey);
+        }
+
+        // RANK + ROLE-TYPE RULE (same as the role-change handler): never create a user more senior than yourself. Holding
+        // DirectorHubAccess lets the role-type check pass for Manager/Director templates, so this rank check is what stops it.
+        if (roleTemplate != null)
+        {
+            var templateRefusal = await TemplateRefusalKeyAsync(currentUserIdForCompany, roleTemplate);
+            if (templateRefusal != null)
+            {
+                LogUnauthorizedUserActionWithGrant(_logger, currentUserIdForCompany, "create user (senior role)", 0, targetCompanyId);
+                TempData["ErrorMessage"] = _localizer[templateRefusal].Value;
+                return RedirectToPage();
+            }
         }
 
         var (h, s) = PasswordHasher.CreateHash(NewPassword);
@@ -1384,9 +1434,12 @@ public partial class UsersModel : LocalizedPageModel
                 return RedirectToPage();
             }
 
-            // …and never hand out a role more senior than your own.
-            if (selectedTemplate != null
-                && !await RoleRankGuard.CanAssignTemplateAsync(_db, _grantService, currentUserId, selectedTemplate.Id))
+            // …and never hand out a role more senior than your own - whether the template was picked in the dropdown or is
+            // the one the legacy `role=` string maps to (e.g. "Director" maps to MoleculeAdmin, which outranks a Director).
+            var rankCheckedTemplate = selectedTemplate
+                ?? await _roleService.GetRoleTemplateByKeyAsync(MapUserRoleToRoleTemplateKey(targetRole, u.JobType?.Name));
+            if (rankCheckedTemplate != null
+                && !await RoleRankGuard.CanAssignTemplateAsync(_db, _grantService, currentUserId, rankCheckedTemplate.Id))
             {
                 LogUnauthorizedUserActionWithGrant(_logger, currentUserId, "role change (senior role) on", id, u.CompanyId);
                 TempData["ErrorMessage"] = _localizer["Error_CannotActOnHigherRankedUser"].Value;
@@ -1611,6 +1664,13 @@ public partial class UsersModel : LocalizedPageModel
             return RedirectToPage();
         }
 
+        // Rank: same rule as toggle / role change / reset password - never act on someone more senior (M1).
+        if (!await RoleRankGuard.CanActOnUserAsync(_db, _grantService, jobTypeCurrentUserId, u.Id))
+        {
+            TempData["ErrorMessage"] = _localizer["Error_CannotActOnHigherRankedUser"].Value;
+            return RedirectToPage();
+        }
+
         // Validate job type if specified
         string? jobTypeName = null;
         if (jobTypeId.HasValue)
@@ -1708,6 +1768,13 @@ public partial class UsersModel : LocalizedPageModel
         {
             LogUnauthorizedUserActionWithGrant(_logger, accountTypeCurrentUserId, "account type change on", id, u.CompanyId);
             TempData["ErrorMessage"] = _localizer["Error_NoPermissionForCompany"].Value;
+            return RedirectToPage();
+        }
+
+        // Rank (M1): a group account vacates the person's future shifts, chores and on-call, so it is never done to someone senior.
+        if (!await RoleRankGuard.CanActOnUserAsync(_db, _grantService, accountTypeCurrentUserId, u.Id))
+        {
+            TempData["ErrorMessage"] = _localizer["Error_CannotActOnHigherRankedUser"].Value;
             return RedirectToPage();
         }
 
@@ -1924,7 +1991,7 @@ public partial class UsersModel : LocalizedPageModel
     /// <summary>
     /// Shared edit gate for the DoesShifts / category handlers — mirrors the JobType/Toggle handlers:
     /// loads the (cross-company) user and confirms the caller holds AdminAccess or EditCompanyUsers for
-    /// the user's company. Returns the resolved user + caller id, or a localized error string.
+    /// the user's company AND may act on that user's rank. Returns the resolved user + caller id, or a localized error string.
     /// </summary>
     private async Task<(bool Ok, AppUser? User, int CurrentUserId, string? Error)> AuthorizeUserEditAsync(int id)
     {
@@ -1943,6 +2010,10 @@ public partial class UsersModel : LocalizedPageModel
         var hasEditGrant = isAdmin || await _grantService.HasGrantForCompanyAsync(currentUserId, "EditCompanyUsers", u.CompanyId);
         if (!hasEditGrant)
             return (false, null, currentUserId, _localizer["Error_NoPermissionForCompany"].Value);
+
+        // Rank (M1): the same rule the toggle / role / reset-password handlers apply - never act on someone more senior.
+        if (!await RoleRankGuard.CanActOnUserAsync(_db, _grantService, currentUserId, u.Id))
+            return (false, null, currentUserId, _localizer["Error_CannotActOnHigherRankedUser"].Value);
 
         return (true, u, currentUserId, null);
     }
@@ -2957,6 +3028,20 @@ public partial class UsersModel : LocalizedPageModel
                 approveTemplate = await _roleService.GetRoleTemplateByKeyAsync(approveTemplateKey);
             }
 
+            // The template actually applied - posted by the approver or STORED on the request by the applicant - must be one the
+            // approver may hand out. Only the requested role TYPE was checked before, so a forged or stored senior template id
+            // (even an Owner) created that user.
+            if (approveTemplate != null)
+            {
+                var approveRefusal = await TemplateRefusalKeyAsync(currentUserId, approveTemplate);
+                if (approveRefusal != null)
+                {
+                    LogUnauthorizedUserActionWithGrant(_logger, currentUserId, "approve join request (senior role)", id, joinRequest.CompanyId);
+                    TempData["ErrorMessage"] = _localizer[approveRefusal].Value;
+                    return RedirectToPage();
+                }
+            }
+
             var newUser = new AppUser
             {
                 Email = joinRequest.Email,
@@ -3312,6 +3397,14 @@ public partial class UsersModel : LocalizedPageModel
                     batchTemplate = await _roleService.GetRoleTemplateByKeyAsync(batchTemplateKey);
                 }
 
+                // Same rule as the single approval: the template that is applied must be one the approver may hand out.
+                if (batchTemplate != null && await TemplateRefusalKeyAsync(currentUserId, batchTemplate) != null)
+                {
+                    errors.Add(string.Format(CultureInfo.CurrentCulture, _localizer["Error_NoPermissionAssignRoleTo"], batchTemplate.Key, joinRequest.DisplayName));
+                    skippedCount++;
+                    continue;
+                }
+
                 var newUser = new AppUser
                 {
                     Email = joinRequest.Email,
@@ -3610,6 +3703,8 @@ public partial class UsersModel : LocalizedPageModel
         }
 
         var companyId = _companyContext.GetCompanyIdOrThrow();
+        // An unreadable claim leaves 0: the rank rule then treats the actor as the least senior user, so every senior row is refused.
+        _ = int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var importActorId);
         var lines = new List<string>();
 
         using (var reader = new StreamReader(BulkImportFile.OpenReadStream(), Encoding.UTF8))
@@ -3705,6 +3800,18 @@ public partial class UsersModel : LocalizedPageModel
             {
                 role = UserRole.Employee;
                 importTemplate = await _roleService.GetRoleTemplateByKeyAsync("Employee");
+            }
+
+            // RANK + ROLE-TYPE RULE: an import may not create a user more senior than the person importing. Refused rows are
+            // reported; the rest of the file still imports.
+            if (importTemplate != null)
+            {
+                var importRefusal = await TemplateRefusalKeyAsync(importActorId, importTemplate);
+                if (importRefusal != null)
+                {
+                    errors.Add($"Row {i + 1}: {_localizer[importRefusal].Value}");
+                    continue;
+                }
             }
 
             var (hash, salt) = PasswordHasher.CreateHash(password);

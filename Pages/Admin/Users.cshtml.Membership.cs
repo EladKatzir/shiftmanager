@@ -28,6 +28,16 @@ public partial class UsersModel
             return RedirectToPage();
         }
 
+        // The template written here also writes its grants to the user, so it must be one the actor may hand out
+        // (role-type authority AND rank): a forged template id could otherwise give any user an Owner's grants.
+        var templateError = await MembershipTemplateRefusalKeyAsync(adminId, roleTemplateId, currentTemplateId: null);
+        if (templateError != null)
+        {
+            LogUnauthorizedUserActionWithGrant(_logger, adminId, "add membership (senior role)", userId, companyId);
+            TempData["ErrorMessage"] = _localizer[templateError].Value;
+            return RedirectToPage();
+        }
+
         try
         {
             await _companyMembershipService.AddMembershipAsync(
@@ -85,6 +95,25 @@ public partial class UsersModel
         if (authError != null)
         {
             TempData["ErrorMessage"] = _localizer[authError].Value;
+            return RedirectToPage();
+        }
+
+        // The membership id is a separate input from the (user, desk) that was just authorised: it must be THAT user's membership
+        // in THAT desk, otherwise a forged id edits someone else's membership in any company.
+        var existingMembership = await MembershipOfAsync(membershipId, userId, companyId);
+        if (existingMembership == null)
+        {
+            LogUnauthorizedUserActionWithGrant(_logger, adminId, "update membership (id mismatch)", userId, companyId);
+            TempData["ErrorMessage"] = _localizer["Error_MembershipNotFound"].Value;
+            return RedirectToPage();
+        }
+
+        // Only a NEW template is a new assignment; leaving the template as it is (e.g. changing the shifts flag) is never refused here.
+        var templateError = await MembershipTemplateRefusalKeyAsync(adminId, roleTemplateId, existingMembership.RoleTemplateId);
+        if (templateError != null)
+        {
+            LogUnauthorizedUserActionWithGrant(_logger, adminId, "update membership (senior role)", userId, companyId);
+            TempData["ErrorMessage"] = _localizer[templateError].Value;
             return RedirectToPage();
         }
 

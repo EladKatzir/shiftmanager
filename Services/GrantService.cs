@@ -771,9 +771,84 @@ public class GrantService : IGrantService
     // Auto-grants from roles
     public async Task ApplyAutoGrantsAsync(int userId, int roleTemplateId, GrantScope roleScope)
     {
+        var plan = await PlanAutoGrantsAsync(userId, roleTemplateId, roleScope);
+        await ApplyPlanAsync(userId, plan);
+    }
+
+    /// <summary>Writes a plan produced by <see cref="PlanAutoGrantsAsync"/>. Callers that already hold the plan (the back-fill, which
+    /// reports exactly what it changed) apply it directly instead of planning twice.</summary>
+    public async Task ApplyPlanAsync(int userId, AutoGrantPlan plan)
+    {
+        if (plan.IsEmpty) return;
+
+        // Removals and flag changes act on rows the plan just loaded; additions are new rows.
+        if (plan.ToRemove.Count > 0)
+        {
+            var removeIds = plan.ToRemove.Select(r => r.GrantId).ToList();
+            var rows = await _db.Grants.Where(g => removeIds.Contains(g.Id)).ToListAsync();
+            _db.Grants.RemoveRange(rows);
+        }
+
+        if (plan.ToUpdate.Count > 0)
+        {
+            var updateIds = plan.ToUpdate.Select(u => u.GrantId).ToList();
+            var rows = await _db.Grants.Where(g => updateIds.Contains(g.Id)).ToListAsync();
+            foreach (var row in rows)
+            {
+                var change = plan.ToUpdate.First(u => u.GrantId == row.Id);
+                row.CanOwn = change.CanOwn;
+                row.CanGive = change.CanGive;
+            }
+        }
+
+        foreach (var add in plan.ToAdd)
+        {
+            _db.Grants.Add(new Grant
+            {
+                UserId = userId,
+                GrantTypeId = add.GrantTypeId,
+                ProjectId = add.Scope.ProjectId,
+                AreaId = add.Scope.AreaId,
+                MoleculeId = add.Scope.MoleculeId,
+                DepartmentId = add.Scope.DepartmentId,
+                CompanyId = add.Scope.CompanyId,
+                JobTypeId = add.Scope.JobTypeId,
+                CanOwn = add.CanOwn,
+                CanGive = add.CanGive,
+                GrantedAt = DateTime.UtcNow,
+                IsAutoGrant = true,
+                Notes = $"{AutoGrantNotePrefix}{add.TemplateKey}"
+            });
+        }
+
+        await _db.SaveChangesAsync();
+    }
+
+    /// <summary>Notes text the login/back-fill writer leaves. The create/approve/membership writer leaves
+    /// <see cref="OnboardingNotePrefix"/>; both end with the template key and BOTH are the template's own rows.</summary>
+    private const string AutoGrantNotePrefix = "Auto-granted from role: ";
+    private const string OnboardingNotePrefix = "Onboarding grant from role template: ";
+
+    /// <summary>
+    /// What <see cref="ApplyAutoGrantsAsync"/> would change for this user, computed without writing. The back-fill preview and
+    /// the apply share this one calculation, so a dry run can never promise something Apply does not do (or the reverse).
+    ///
+    /// Added: grants the template expects that the user does not hold at that exact scope.
+    /// Removed: stale rows of THIS template - an auto-grant whose note names the template and which the template no longer
+    ///   expects (the scope was narrowed, the job type changed, the grant was taken off the template). Rows of the legacy
+    ///   "Auto-granted from role" wording are judged as before. Rows of the "Onboarding grant from role template" wording
+    ///   (what every creation path writes, which the cleanup never saw: finding H5) are removed only when they hang off one
+    ///   of the user's own desks, so a row that belongs to some other hierarchy is never this cleanup's to delete.
+    ///   Manual grants and other templates' rows are never candidates.
+    /// Updated: rows the template still expects at the same scope whose CanOwn/CanGive no longer match the template.
+    ///
+    /// A user who also holds a secondary membership under the SAME template is judged against that desk as well, so narrowing the
+    /// template replaces the molecule row with one row per desk instead of stripping the second desk.
+    /// </summary>
+    public async Task<AutoGrantPlan> PlanAutoGrantsAsync(int userId, int roleTemplateId, GrantScope roleScope)
+    {
         var roleTemplate = await _db.RoleTemplates
             .Include(rt => rt.AutoGrants)
-            .ThenInclude(ag => ag.GrantType)
             .FirstOrDefaultAsync(rt => rt.Id == roleTemplateId);
 
         if (roleTemplate == null)
@@ -786,73 +861,104 @@ public class GrantService : IGrantService
                 "ApplyAutoGrantsAsync skipped: RoleTemplate {RoleTemplateId} not found in DB for user {UserId}. " +
                 "User will have no auto-grants applied. Check RoleTemplate seed/admin state.",
                 roleTemplateId, userId);
-            return;
+            return AutoGrantPlan.Empty;
         }
 
-        // Phase 1: Resolve all expected grants from template (shared with the back-fill preview so a
-        // dry run can never disagree with what Execute would actually write).
-        var expectedGrants = ResolveExpectedAutoGrants(roleTemplate, roleScope);
-
-        // Phase 2: Clean up stale auto-grants (JobType changed, template modified, etc.)
-        var existingAutoGrants = await _db.Grants
-            .Where(g => g.UserId == userId && g.IsAutoGrant &&
-                   g.Notes != null && g.Notes.Contains($"role: {roleTemplate.Key}"))
+        // The user's own desks under this template: the home desk plus any secondary membership with the same template.
+        var scopes = new List<GrantScope> { roleScope };
+        var memberships = await _db.CompanyMemberships.IgnoreQueryFilters()
+            .Where(m => m.UserId == userId && !m.IsDeleted && !m.IsPrimary && m.RoleTemplateId == roleTemplateId)
             .ToListAsync();
-
-        foreach (var existing in existingAutoGrants)
+        foreach (var m in memberships)
         {
-            var stillExpected = expectedGrants.Any(e =>
-                e.GrantTypeId == existing.GrantTypeId &&
-                e.EffectiveScope.ProjectId == existing.ProjectId &&
-                e.EffectiveScope.AreaId == existing.AreaId &&
-                e.EffectiveScope.MoleculeId == existing.MoleculeId &&
-                e.EffectiveScope.DepartmentId == existing.DepartmentId &&
-                e.EffectiveScope.CompanyId == existing.CompanyId &&
-                e.EffectiveScope.JobTypeId == existing.JobTypeId);
+            var scope = await BuildFullScopeForCompanyAsync(m.CompanyId, m.JobTypeId, m.DepartmentId);
+            if (!scopes.Contains(scope)) scopes.Add(scope);
+        }
 
-            if (!stillExpected)
+        // Phase 1: what the template expects (shared with the back-fill preview)
+        var expected = new List<(int GrantTypeId, GrantScope EffectiveScope, bool CanOwn, bool CanGive)>();
+        foreach (var scope in scopes)
+        {
+            foreach (var e in ResolveExpectedAutoGrants(roleTemplate, scope))
             {
-                _db.Grants.Remove(existing);
+                if (!expected.Any(x => x.GrantTypeId == e.GrantTypeId && x.EffectiveScope == e.EffectiveScope))
+                    expected.Add(e);
             }
         }
 
-        // Phase 3: Insert new grants (dedup includes JobTypeId)
-        // Pre-load all existing grants for user in one query (avoids N+1)
-        var allUserGrants = await _db.Grants
-            .Where(g => g.UserId == userId)
-            .Select(g => new { g.GrantTypeId, g.ProjectId, g.AreaId, g.MoleculeId, g.DepartmentId, g.CompanyId, g.JobTypeId })
-            .ToListAsync();
+        var userGrants = await _db.Grants.AsNoTracking().Where(g => g.UserId == userId).ToListAsync();
 
-        foreach (var (grantTypeId, effectiveScope, canOwn, canGive) in expectedGrants)
+        // Phase 2: stale rows of this template
+        var toRemove = new List<PlannedGrantRemoval>();
+        foreach (var existing in userGrants.Where(g => g.IsAutoGrant && g.Notes != null))
         {
-            var alreadyExists = allUserGrants.Any(g =>
-                g.GrantTypeId == grantTypeId &&
-                g.ProjectId == effectiveScope.ProjectId && g.AreaId == effectiveScope.AreaId &&
-                g.MoleculeId == effectiveScope.MoleculeId && g.DepartmentId == effectiveScope.DepartmentId &&
-                g.CompanyId == effectiveScope.CompanyId && g.JobTypeId == effectiveScope.JobTypeId);
+            var legacy = existing.Notes!.EndsWith(AutoGrantNotePrefix + roleTemplate.Key, StringComparison.Ordinal);
+            var onboarding = existing.Notes.EndsWith(OnboardingNotePrefix + roleTemplate.Key, StringComparison.Ordinal);
+            if (!legacy && !onboarding) continue;
+            if (!legacy && !scopes.Any(s => IsOnDeskOf(existing, s))) continue;
 
-            if (!alreadyExists)
+            if (!expected.Any(e => e.GrantTypeId == existing.GrantTypeId && SameScope(existing, e.EffectiveScope)))
+                toRemove.Add(new PlannedGrantRemoval(existing.Id, existing.GrantTypeId, ScopeOf(existing)));
+        }
+
+        // Phase 3: missing rows (dedup includes JobTypeId) and rows whose CanOwn/CanGive drifted from the template
+        var toAdd = new List<PlannedGrantAdd>();
+        var toUpdate = new List<PlannedGrantFlagChange>();
+        foreach (var (grantTypeId, effectiveScope, canOwn, canGive) in expected)
+        {
+            var held = userGrants.Where(g => g.GrantTypeId == grantTypeId && SameScope(g, effectiveScope)).ToList();
+            if (held.Count == 0)
             {
-                _db.Grants.Add(new Grant
-                {
-                    UserId = userId,
-                    GrantTypeId = grantTypeId,
-                    ProjectId = effectiveScope.ProjectId,
-                    AreaId = effectiveScope.AreaId,
-                    MoleculeId = effectiveScope.MoleculeId,
-                    DepartmentId = effectiveScope.DepartmentId,
-                    CompanyId = effectiveScope.CompanyId,
-                    JobTypeId = effectiveScope.JobTypeId,
-                    CanOwn = canOwn,
-                    CanGive = canGive,
-                    GrantedAt = DateTime.UtcNow,
-                    IsAutoGrant = true,
-                    Notes = $"Auto-granted from role: {roleTemplate.Key}"
-                });
+                toAdd.Add(new PlannedGrantAdd(grantTypeId, effectiveScope, canOwn, canGive, roleTemplate.Key));
+                continue;
+            }
+
+            foreach (var row in held)
+            {
+                var ownRow = row.IsAutoGrant && row.Notes != null &&
+                    (row.Notes.EndsWith(AutoGrantNotePrefix + roleTemplate.Key, StringComparison.Ordinal) ||
+                     row.Notes.EndsWith(OnboardingNotePrefix + roleTemplate.Key, StringComparison.Ordinal));
+                if (ownRow && (row.CanOwn != canOwn || row.CanGive != canGive))
+                    toUpdate.Add(new PlannedGrantFlagChange(row.Id, grantTypeId, canOwn, canGive));
             }
         }
 
-        await _db.SaveChangesAsync();
+        return new AutoGrantPlan(toAdd, toRemove, toUpdate);
+    }
+
+    private static bool SameScope(Grant g, GrantScope s) =>
+        g.ProjectId == s.ProjectId && g.AreaId == s.AreaId && g.MoleculeId == s.MoleculeId &&
+        g.DepartmentId == s.DepartmentId && g.CompanyId == s.CompanyId && g.JobTypeId == s.JobTypeId;
+
+    private static GrantScope ScopeOf(Grant g) =>
+        new(g.ProjectId, g.AreaId, g.MoleculeId, g.DepartmentId, g.CompanyId, g.JobTypeId);
+
+    /// <summary>The row names only places on the user's own desk (any id it carries equals the desk's). The job type is the
+    /// one dimension a template changes on purpose, so it never decides whether a row is "on the desk".</summary>
+    private static bool IsOnDeskOf(Grant g, GrantScope desk) =>
+        (g.ProjectId == null || g.ProjectId == desk.ProjectId) &&
+        (g.AreaId == null || g.AreaId == desk.AreaId) &&
+        (g.MoleculeId == null || g.MoleculeId == desk.MoleculeId) &&
+        (g.DepartmentId == null || g.DepartmentId == desk.DepartmentId) &&
+        (g.CompanyId == null || g.CompanyId == desk.CompanyId);
+
+    /// <summary>The full hierarchy of a company (the raw material a template's ScopeMode is applied to), the same shape the
+    /// login and back-fill use for the home desk.</summary>
+    private async Task<GrantScope> BuildFullScopeForCompanyAsync(int companyId, int? jobTypeId, int? departmentId)
+    {
+        var company = await _db.Companies
+            .IgnoreQueryFilters() // SECURITY-AUDITED: scope resolution by explicit companyId
+            .Include(c => c.Molecule)
+                .ThenInclude(m => m!.Area)
+            .FirstOrDefaultAsync(c => c.Id == companyId);
+
+        return new GrantScope(
+            ProjectId: company?.Molecule?.Area?.ProjectId,
+            AreaId: company?.Molecule?.Area?.Id,
+            MoleculeId: company?.MoleculeId,
+            DepartmentId: departmentId,
+            CompanyId: companyId,
+            JobTypeId: jobTypeId);
     }
 
     public async Task RemoveAutoGrantsAsync(int userId, int roleTemplateId)
@@ -923,6 +1029,21 @@ public class GrantService : IGrantService
         // the molecule belongs to the granter's area). Without these pre-resolved values
         // the function previously fell through "for simplicity" and returned true regardless,
         // letting an Area-A granter delegate to a molecule in Area B.
+        var (targetMoleculeArea, targetCompanyMolecule, targetCompanyArea) = await ResolveTargetHierarchyAsync(targetScope);
+
+        // Check if any of the granter's grants covers the target scope
+        foreach (var grant in granterGrants)
+        {
+            if (ScopeCovers(grant, targetScope, targetMoleculeArea, targetCompanyMolecule, targetCompanyArea))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The area of the target's molecule, and the molecule and area of the target's company (null when absent).</summary>
+    private async Task<(int? MoleculeArea, int? CompanyMolecule, int? CompanyArea)> ResolveTargetHierarchyAsync(GrantScope targetScope)
+    {
         int? targetMoleculeArea = null;
         int? targetCompanyMolecule = null;
         int? targetCompanyArea = null;
@@ -945,15 +1066,128 @@ public class GrantService : IGrantService
                 targetCompanyArea = cmp.AreaId;
             }
         }
+        return (targetMoleculeArea, targetCompanyMolecule, targetCompanyArea);
+    }
 
-        // Check if any of the granter's grants covers the target scope
-        foreach (var grant in granterGrants)
+    /// <inheritdoc/>
+    public async Task<bool> CanAssignAtScopeAsync(int actorUserId, string grantKey, GrantScope requestedScope, bool requireCanGive = false, int? targetUserId = null)
+    {
+        ArgumentNullException.ThrowIfNull(requestedScope);
+
+        // AdminAccess is the one deliberate exception, exactly as on the pages that call this.
+        if (await HasGrantAsync(actorUserId, "AdminAccess"))
+            return true;
+
+        var grantType = await GetGrantTypeByKeyAsync(grantKey);
+        if (grantType == null)
+            return false;
+
+        // A scope that names nothing is the grant's "self only" form. It still lands on the assignee, so it is judged as the
+        // assignee's own desk: a Lead cannot attach it to somebody of another molecule.
+        if (targetUserId.HasValue && requestedScope == new GrantScope())
         {
-            if (ScopeCovers(grant, targetScope, targetMoleculeArea, targetCompanyMolecule, targetCompanyArea))
+            var targetCompany = await _db.Users.IgnoreQueryFilters()
+                .Where(u => u.Id == targetUserId.Value).Select(u => (int?)u.CompanyId).FirstOrDefaultAsync();
+            if (targetCompany.HasValue)
+                requestedScope = new GrantScope(CompanyId: targetCompany);
+        }
+
+        var leaf = await NormalizeRequestedScopeAsync(requestedScope);
+        if (leaf == null)
+            return false;
+
+        // Same row filter as HasGrantAsync (CanOwn); CanGive only when the assignee will be allowed to pass it on.
+        var rows = await _db.Grants
+            .Where(g => g.UserId == actorUserId && g.GrantTypeId == grantType.Id && g.CanOwn && (!requireCanGive || g.CanGive))
+            .ToListAsync();
+        if (rows.Count == 0)
+            return false;
+
+        var (moleculeArea, companyMolecule, companyArea) = await ResolveTargetHierarchyAsync(leaf.Scope);
+        var jobTypeOnly = leaf.Scope.JobTypeId.HasValue && !leaf.DepartmentId.HasValue && !leaf.Scope.ProjectId.HasValue
+            && !leaf.Scope.AreaId.HasValue && !leaf.Scope.MoleculeId.HasValue && !leaf.Scope.CompanyId.HasValue;
+        foreach (var row in rows)
+        {
+            // A row held in another project never covers this one.
+            if (row.ProjectId.HasValue && leaf.ProjectId.HasValue && row.ProjectId != leaf.ProjectId)
+                continue;
+            // "This job type in every company" is wider than a row held for one company.
+            if (jobTypeOnly && row.CompanyId.HasValue)
+                continue;
+            // "This department" is wider than a row held for the department inside ONE company.
+            if (leaf.DepartmentId.HasValue && row.DepartmentId == leaf.DepartmentId && !row.CompanyId.HasValue)
+                return true;
+            if (ScopeCovers(row, leaf.Scope, moleculeArea, companyMolecule, companyArea))
                 return true;
         }
 
         return false;
+    }
+
+    /// <summary>The coherent, deepest-level form of a requested scope (see <see cref="NormalizeRequestedScopeAsync"/>).</summary>
+    private sealed record NormalizedScope(GrantScope Scope, int? DepartmentId, int? ProjectId = null);
+
+    /// <summary>
+    /// Reduces a posted scope to the single deepest node it names, after checking that every id it carries is real and lies on
+    /// ONE chain (company inside the molecule inside the area inside the project). Coverage is then decided on that node, so a
+    /// forged mix such as "my own desk plus another molecule's id" cannot ride on the desk. A department is judged by its
+    /// molecule (a department belongs to a molecule). Returns null for an unknown or contradictory id, or for a scope that names
+    /// nothing at all (a self-only scope cannot be handed to somebody else).
+    /// </summary>
+    private async Task<NormalizedScope?> NormalizeRequestedScopeAsync(GrantScope requested)
+    {
+        int? project = requested.ProjectId, area = requested.AreaId, molecule = requested.MoleculeId;
+        int? company = requested.CompanyId, department = requested.DepartmentId;
+
+        if (department.HasValue)
+        {
+            var deptMolecule = await _db.Departments.IgnoreQueryFilters()
+                .Where(d => d.Id == department.Value).Select(d => (int?)d.MoleculeId).FirstOrDefaultAsync();
+            if (!deptMolecule.HasValue || (molecule.HasValue && molecule != deptMolecule))
+                return null;
+            molecule = deptMolecule;
+        }
+
+        if (company.HasValue)
+        {
+            var c = await _db.Companies.IgnoreQueryFilters()
+                .Where(x => x.Id == company.Value).Select(x => new { x.MoleculeId }).FirstOrDefaultAsync();
+            if (c == null || (molecule.HasValue && molecule != c.MoleculeId))
+                return null;
+            molecule = c.MoleculeId;
+        }
+
+        if (molecule.HasValue)
+        {
+            var moleculeArea = await _db.Molecules.IgnoreQueryFilters()
+                .Where(m => m.Id == molecule.Value).Select(m => (int?)m.AreaId).FirstOrDefaultAsync();
+            if (!moleculeArea.HasValue || (area.HasValue && area != moleculeArea))
+                return null;
+            area = moleculeArea;
+        }
+
+        if (area.HasValue)
+        {
+            var areaProject = await _db.Areas.IgnoreQueryFilters()
+                .Where(a => a.Id == area.Value).Select(a => (int?)a.ProjectId).FirstOrDefaultAsync();
+            if (!areaProject.HasValue || (project.HasValue && project != areaProject))
+                return null;
+            project = areaProject;
+        }
+        else if (project.HasValue)
+        {
+            if (!await _db.Projects.IgnoreQueryFilters().AnyAsync(p => p.Id == project.Value))
+                return null;
+        }
+
+        var jobType = requested.JobTypeId;
+        if (company.HasValue) return new NormalizedScope(new GrantScope(CompanyId: company, JobTypeId: jobType), null, project);
+        if (department.HasValue) return new NormalizedScope(new GrantScope(MoleculeId: molecule, JobTypeId: jobType), department, project);
+        if (requested.MoleculeId.HasValue) return new NormalizedScope(new GrantScope(MoleculeId: molecule, JobTypeId: jobType), null, project);
+        if (requested.AreaId.HasValue) return new NormalizedScope(new GrantScope(AreaId: area, JobTypeId: jobType), null, project);
+        if (requested.ProjectId.HasValue) return new NormalizedScope(new GrantScope(ProjectId: project, JobTypeId: jobType), null, project);
+        if (jobType.HasValue) return new NormalizedScope(new GrantScope(JobTypeId: jobType), null);
+        return null;
     }
 
     /// <summary>

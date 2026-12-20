@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
+using ShiftManager.Data.SeedData;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
 using ShiftManager.Services;
@@ -215,6 +216,9 @@ public class EditModel : PageModel
                 IsOverride = true
             };
 
+            // The Owner wants this shipped grant (back): forget that it was ever removed, in the same save.
+            await RoleTemplateGrantReconciler.ClearRemovedAsync(_db, Id, request.GrantTypeId, resolvedTargetJobTypeId);
+
             _db.RoleTemplateGrants.Add(grant);
             await _db.SaveChangesAsync();
 
@@ -249,11 +253,19 @@ public class EditModel : PageModel
             if (grant == null || grant.RoleTemplateId != Id)
                 return new JsonResult(new { success = false, error = "Grant not found" });
 
+            var newTargetJobTypeId = request.TargetJobTypeId > 0 ? request.TargetJobTypeId : null;
+            if (newTargetJobTypeId != grant.TargetJobTypeId)
+            {
+                // Moving a grant to another job type takes the old identity away: remember that, or the start-up seeding puts it back.
+                await RoleTemplateGrantReconciler.NoteRemovedAsync(_db, Id, grant.GrantTypeId, grant.TargetJobTypeId, CurrentUserId());
+                await RoleTemplateGrantReconciler.ClearRemovedAsync(_db, Id, grant.GrantTypeId, newTargetJobTypeId);
+            }
+
             grant.CanOwn = request.CanOwn;
             grant.CanGive = request.CanGive;
             grant.ScopeMode = request.ScopeMode;
             grant.UseOwnJobType = request.UseOwnJobType;
-            grant.TargetJobTypeId = request.TargetJobTypeId > 0 ? request.TargetJobTypeId : null;
+            grant.TargetJobTypeId = newTargetJobTypeId;
             grant.IsOverride = true;
 
             await _db.SaveChangesAsync();
@@ -275,6 +287,43 @@ public class EditModel : PageModel
     }
 
     /// <summary>
+    /// "Restore defaults" (AJAX): every shipped grant of this template goes back to the shipped scope and flags (and loses its
+    /// "changed by you" mark), a shipped grant the Owner removed comes back, and the removal memory is cleared. Grants the Owner added
+    /// are left alone. Existing holders are not touched: they get the restored values at their next login or an Apply.
+    /// </summary>
+    public async Task<IActionResult> OnPostRestoreDefaultsAsync()
+    {
+        try
+        {
+            var template = await _db.RoleTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == Id);
+            if (template == null)
+                return new JsonResult(new { success = false, error = "Template not found" });
+            if (!template.IsSystem)
+                return new JsonResult(new { success = false, error = "Only shipped templates have defaults to restore" });
+
+            var result = await RoleTemplateGrantReconciler.RestoreDefaultsAsync(
+                _db, Id, RoleTemplateSeed.GetRoleTemplateGrants(), RoleTemplateSeed.JobTypeSentinelMap);
+
+            _logger.LogInformation("Defaults restored on template {TemplateId}: {Reset} reset, {Added} added back, {Forgotten} removals forgotten",
+                Id, result.ValuesReset, result.RowsRestored, result.RemovalsForgotten);
+
+            await _auditLogService.LogAsync("RoleTemplateDefaultsRestored", "RoleTemplate", Id,
+                $"Restored the shipped defaults of role template {template.Key}",
+                $"ValuesReset={result.ValuesReset}, RowsAddedBack={result.RowsRestored}, RemovalsForgotten={result.RemovalsForgotten}");
+
+            return new JsonResult(new
+            {
+                success = true, valuesReset = result.ValuesReset, rowsRestored = result.RowsRestored, removalsForgotten = result.RemovalsForgotten
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error restoring defaults on template {TemplateId}", Id);
+            return new JsonResult(new { success = false, error = "An error occurred" });
+        }
+    }
+
+    /// <summary>
     /// Remove a grant from this role template (AJAX).
     /// </summary>
     public async Task<IActionResult> OnPostRemoveGrantAsync([FromBody] RemoveGrantRequest request)
@@ -286,6 +335,8 @@ public class EditModel : PageModel
                 return new JsonResult(new { success = false, error = "Grant not found" });
 
             var grantAuditText = await GrantAuditTextAsync(grant.GrantTypeId);
+            // A shipped grant the Owner removes stays removed: without this record the next start inserts it again (H7).
+            await RoleTemplateGrantReconciler.NoteRemovedAsync(_db, Id, grant.GrantTypeId, grant.TargetJobTypeId, CurrentUserId());
             _db.RoleTemplateGrants.Remove(grant);
             await _db.SaveChangesAsync();
 
@@ -302,6 +353,9 @@ public class EditModel : PageModel
             return new JsonResult(new { success = false, error = "An error occurred" });
         }
     }
+
+    private int? CurrentUserId() =>
+        int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? id : null;
 
     private async Task<bool> LoadTemplateAsync()
     {

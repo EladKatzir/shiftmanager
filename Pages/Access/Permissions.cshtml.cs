@@ -209,6 +209,22 @@ public class PermissionsModel : PageModel
         if (!await RoleRankGuard.CanActOnUserAsync(_db, _grantService, actorId, userId))
             return Denied(userId, "Error_CannotActOnHigherRankedUser");
 
+        // You cannot give it where you do not hold it, nor the right to pass it on if you may not (AdminAccess excepted).
+        // "Hold" above only proved the grant TYPE exists somewhere; this proves the requested scope lies inside the scope of
+        // one of the actor's own rows. In-reach assignments are unchanged.
+        var requestedScope = new GrantScope(AreaId: areaId, MoleculeId: moleculeId, CompanyId: companyId,
+            DepartmentId: departmentId, JobTypeId: jobTypeId);
+        if (!await _grantService.CanAssignAtScopeAsync(actorId, grantType.Key, requestedScope, targetUserId: userId))
+        {
+            _logger.LogWarning("SECURITY: User {ActorId} attempted to grant '{Key}' outside the scope they hold it in", actorId, grantType.Key);
+            return Denied(userId, "Error_GrantScopeOutsideYourReach");
+        }
+        if (canGive && !await _grantService.CanAssignAtScopeAsync(actorId, grantType.Key, requestedScope, requireCanGive: true, targetUserId: userId))
+        {
+            _logger.LogWarning("SECURITY: User {ActorId} attempted to let '{Key}' be passed on without being allowed to pass it on", actorId, grantType.Key);
+            return Denied(userId, "Error_CannotGrantRightToGive");
+        }
+
         var duplicate = await _db.Grants.IgnoreQueryFilters().AnyAsync(g =>
             g.UserId == userId && g.GrantTypeId == grantTypeId &&
             g.AreaId == areaId && g.MoleculeId == moleculeId && g.CompanyId == companyId &&

@@ -326,7 +326,11 @@ public static class RoleTemplateSeed
         grants.Add(G(3, 37, SAR, useOwnJobType: true));   // RevokeGrants (OWN)
         grants.Add(G(3, 112, SAR));  // AccessAdminNavigation
         grants.Add(G(3, 114, SAR));  // ManagerHomeAccess
-        grants.Add(G(3, 116, SAR, useOwnJobType: true));  // ManageJoinRequests (OWN)
+        grants.Add(G(3, 116, ETM));  // ManageJoinRequests - MOLECULE-wide and NOT limited to the Lead's own job type: this one grant decides
+                                     // which users the Lead sees on /Admin/Users and which join requests they review. With OWN
+                                     // switched on, a (molecule + job type) row also matched null-job-type requests in every
+                                     // desk (GrantService MatchesAnyGrant), so the molecule row carries no job type.
+                                     // Was SAR + OWN (own desk only, 46 users instead of the molecule's 160).
         grants.Add(G(3, 38, SAR, useOwnJobType: true));   // AssignRoles (OWN — BUG 4 fix)
         grants.Add(G(3, 120, SAR));  // ViewSystemAlerts
         grants.Add(G(3, 118, ETM));  // EditCompanyUsers — MOLECULE-wide: Lead/מפ״צ adds users to any desk in their molecule.

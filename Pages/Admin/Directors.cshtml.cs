@@ -21,17 +21,41 @@ public class DirectorsModel : LocalizedPageModel
     private readonly AppDbContext _db;
     private readonly ILogger<DirectorsModel> _logger;
     private readonly IAuditLogService? _auditLogService;
+    private readonly IGrantService _grantService;
 
     public DirectorsModel(IStringLocalizer<SharedResources> localizer, AppDbContext db, ILogger<DirectorsModel> logger,
-        IAuditLogService? auditLogService = null)
+        IGrantService grantService, IAuditLogService? auditLogService = null)
         : base(localizer)
     {
+        _grantService = grantService;
         _auditLogService = auditLogService;
         _db = db;
         _logger = logger;
     }
 
     public record DirectorAssignmentVM(int Id, string DirectorName, string DirectorEmail, int CompanyId, string CompanyName, string? CompanySlug, string GrantedByName, DateTime GrantedAt);
+
+    /// <summary>
+    /// The page policy (Grant:AssignRoles) only proves the caller holds the grant somewhere. Giving, moving or taking away a director's
+    /// desk also needs AssignRoles over THAT desk, and a rank at or above the director's (never act on someone more senior). AdminAccess is
+    /// exempt, like every other page. Returns the localized refusal, or null when allowed.
+    /// </summary>
+    private async Task<string?> RefuseAsync(int actorId, int directorUserId, params int[] companyIds)
+    {
+        if (!await _grantService.HasGrantAsync(actorId, "AdminAccess"))
+        {
+            foreach (var companyId in companyIds)
+            {
+                if (!await _grantService.HasGrantForCompanyAsync(actorId, "AssignRoles", companyId))
+                    return _localizer["Error_NoPermissionForCompany"].Value;
+            }
+        }
+
+        if (!await RoleRankGuard.CanActOnUserAsync(_db, _grantService, actorId, directorUserId))
+            return _localizer["Error_CannotActOnHigherRankedUser"].Value;
+
+        return null;
+    }
 
     public List<DirectorAssignmentVM> Assignments { get; set; } = new();
     public List<AppUser> AvailableDirectors { get; set; } = new();
@@ -138,6 +162,13 @@ public class DirectorsModel : LocalizedPageModel
             return RedirectToPage();
         }
 
+        var assignRefusal = await RefuseAsync(currentUserId, DirectorUserId, CompanyId);
+        if (assignRefusal != null)
+        {
+            TempData["ErrorMessage"] = assignRefusal;
+            return RedirectToPage();
+        }
+
         // Check if assignment already exists
         var existingAssignment = await _db.DirectorCompanies
             .FirstOrDefaultAsync(dc => dc.UserId == DirectorUserId && dc.CompanyId == CompanyId && !dc.IsDeleted);
@@ -186,6 +217,18 @@ public class DirectorsModel : LocalizedPageModel
             return RedirectToPage();
         }
 
+        if (!int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var actingUserId))
+        {
+            TempData["ErrorMessage"] = _localizer["Error_InvalidUserClaim"].Value;
+            return RedirectToPage();
+        }
+        var revokeRefusal = await RefuseAsync(actingUserId, assignment.UserId, assignment.CompanyId);
+        if (revokeRefusal != null)
+        {
+            TempData["ErrorMessage"] = revokeRefusal;
+            return RedirectToPage();
+        }
+
         // Soft delete
         assignment.IsDeleted = true;
         assignment.DeletedAt = DateTime.UtcNow;
@@ -226,6 +269,18 @@ public class DirectorsModel : LocalizedPageModel
         if (company == null)
         {
             TempData["ErrorMessage"] = _localizer["Error_CompanyNotFound"].Value;
+            return RedirectToPage();
+        }
+
+        if (!int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var actingUserId))
+        {
+            TempData["ErrorMessage"] = _localizer["Error_InvalidUserClaim"].Value;
+            return RedirectToPage();
+        }
+        var reassignRefusal = await RefuseAsync(actingUserId, assignment.UserId, assignment.CompanyId, newCompanyId);
+        if (reassignRefusal != null)
+        {
+            TempData["ErrorMessage"] = reassignRefusal;
             return RedirectToPage();
         }
 

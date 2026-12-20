@@ -66,6 +66,58 @@ public static class RoleRankGuard
     }
 
     /// <summary>
+    /// The complete "may I hand this role template to someone?" rule: the actor's role-TYPE authority
+    /// (<see cref="IDirectorService.CanAssignRoleAsync(Models.Support.UserRole)"/> on the template's derived role) AND the rank rule
+    /// (<see cref="CanAssignTemplateAsync"/>: never more senior than yourself).
+    ///
+    /// This is the exact pair the role-change handler, Edit Profile and Roles/Assign already enforce. Every other path that
+    /// hands out a template (create user, join approval, membership add/update, bulk import) calls THIS, so there is one rule,
+    /// not a new one: it removes nothing a role-change would not already refuse.
+    /// <paramref name="directorService"/> answers for the signed-in user, so <paramref name="actorUserId"/> must be that user.
+    /// </summary>
+    public static async Task<bool> CanAssignRoleTemplateAsync(
+        AppDbContext db, IGrantService grantService, IDirectorService directorService, int actorUserId, RoleTemplate template)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(grantService);
+        ArgumentNullException.ThrowIfNull(directorService);
+        ArgumentNullException.ThrowIfNull(template);
+
+        if (template.DerivedUserRole.HasValue && !await directorService.CanAssignRoleAsync(template.DerivedUserRole.Value))
+            return false;
+
+        return await CanAssignTemplateAsync(db, grantService, actorUserId, template.Id);
+    }
+
+    /// <summary>
+    /// The templates of <paramref name="templates"/> that <see cref="CanAssignRoleTemplateAsync"/> would accept for this actor,
+    /// with the actor's AdminAccess and rank resolved ONCE (for the dropdowns, so a user is only offered what the server will
+    /// accept). Same decision as calling <see cref="CanAssignRoleTemplateAsync"/> per template; a test pins that.
+    /// </summary>
+    public static async Task<List<RoleTemplate>> FilterAssignableAsync(
+        AppDbContext db, IGrantService grantService, IDirectorService directorService, int actorUserId, IEnumerable<RoleTemplate> templates)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(grantService);
+        ArgumentNullException.ThrowIfNull(directorService);
+        ArgumentNullException.ThrowIfNull(templates);
+
+        var isAdmin = await grantService.HasGrantAsync(actorUserId, "AdminAccess");
+        var actorRank = isAdmin ? int.MinValue : await GetUserRankAsync(db, actorUserId);
+
+        var result = new List<RoleTemplate>();
+        foreach (var template in templates)
+        {
+            if (template.DerivedUserRole.HasValue && !await directorService.CanAssignRoleAsync(template.DerivedUserRole.Value))
+                continue;
+            if (actorRank > template.SortOrder)
+                continue;
+            result.Add(template);
+        }
+        return result;
+    }
+
+    /// <summary>
     /// The user's rank. Falls back to the template their <see cref="AppUser.Role"/> maps to when
     /// RoleTemplateId is unset — several active accounts have no template, and without the fallback
     /// they would be treated as the least senior user in the system.

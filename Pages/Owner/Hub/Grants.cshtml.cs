@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Data;
+using ShiftManager.Data.SeedData;
 using ShiftManager.Models;
 using ShiftManager.Models.Support;
 using ShiftManager.Services;
@@ -42,18 +43,25 @@ public class GrantsModel : PageModel
     // Back-fill Grant Actions handlers (2026-04-15).
     // Preview = dry-run (no writes). Execute = apply missing template AutoGrants.
     public BackfillReport? BackfillPreview { get; set; }
+
+    /// <summary>The template a dry-run / audit just ran for, so the Back-fill button below it defaults to the SAME template instead of "All templates".</summary>
+    public int? PreviewTemplateId { get; set; }
     public SurplusReport? SurplusPreview { get; set; }
 
     public async Task<IActionResult> OnPostBackfillPreviewAsync(int? roleTemplateId)
     {
+        PreviewTemplateId = roleTemplateId;
         BackfillPreview = await _backfillService.PreviewAsync(roleTemplateId);
-        SuccessMessage = $"Dry-run complete. {BackfillPreview.UsersWithMissingGrants} of {BackfillPreview.UsersScanned} users would receive {BackfillPreview.TotalMissingGrantRows} new grant rows.";
+        // Everything Execute would do, not only the additions: a narrowing used to preview as "nothing to do" and then delete rows.
+        SuccessMessage = $"Dry-run complete. {BackfillPreview.UsersWithMissingGrants} of {BackfillPreview.UsersScanned} users would receive {BackfillPreview.TotalMissingGrantRows} new grant rows; " +
+            $"{BackfillPreview.TotalScopeMismatchRows} would be re-scoped, {BackfillPreview.TotalRowsToRemove} removed (for {BackfillPreview.UsersWithRowsToRemove} users) and {BackfillPreview.TotalFlagChanges} would have their can-use / can-give flags updated.";
         await LoadPageDataAsync();
         return Page();
     }
 
     public async Task<IActionResult> OnPostSurplusPreviewAsync(int? roleTemplateId)
     {
+        PreviewTemplateId = roleTemplateId;
         SurplusPreview = await _backfillService.PreviewSurplusAsync(roleTemplateId);
         if (SurplusPreview.UsersWithSurplus == 0)
         {
@@ -81,11 +89,11 @@ public class GrantsModel : PageModel
 
         if (result.UsersFailed > 0)
         {
-            ErrorMessage = $"Back-fill completed with {result.UsersFailed} failure(s). Inserted {result.TotalGrantsInserted} grants across {result.UsersUpdated} users (of {result.UsersProcessed} scanned). See logs for details.";
+            ErrorMessage = $"Back-fill completed with {result.UsersFailed} failure(s). Added {result.TotalGrantsInserted}, removed {result.TotalGrantsRemoved} and updated {result.TotalGrantsUpdated} grants across {result.UsersUpdated} users (of {result.UsersProcessed} scanned). See logs for details.";
         }
         else
         {
-            SuccessMessage = $"Back-fill complete. Inserted {result.TotalGrantsInserted} grants across {result.UsersUpdated} users (of {result.UsersProcessed} scanned).";
+            SuccessMessage = $"Back-fill complete. Added {result.TotalGrantsInserted}, removed {result.TotalGrantsRemoved} and updated {result.TotalGrantsUpdated} grants across {result.UsersUpdated} users (of {result.UsersProcessed} scanned).";
         }
         return RedirectToPage();
     }
@@ -641,6 +649,9 @@ public class GrantsModel : PageModel
                 IsOverride = true // Manual addition
             };
 
+            // The Owner wants this shipped grant (back): forget that it was ever removed, in the same save.
+            await RoleTemplateGrantReconciler.ClearRemovedAsync(_db, request.RoleTemplateId, request.GrantTypeId, null);
+
             _db.RoleTemplateGrants.Add(grant);
             var saveResult = await _concurrencyService.SaveWithConcurrencyHandlingAsync(
                 () => _db.SaveChangesAsync(), "Grant");
@@ -717,6 +728,9 @@ public class GrantsModel : PageModel
 
             var removedGrantText = await AuditNameLookup.RoleTemplateGrantAsync(_db, grant.RoleTemplateId, grant.GrantTypeId, _logger);
             var removedTemplateId = grant.RoleTemplateId;
+            // A shipped grant the Owner removes stays removed: without this record the next start inserts it again (H7).
+            int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var removerId);
+            await RoleTemplateGrantReconciler.NoteRemovedAsync(_db, grant.RoleTemplateId, grant.GrantTypeId, grant.TargetJobTypeId, removerId > 0 ? removerId : null);
             _db.RoleTemplateGrants.Remove(grant);
             var saveResult = await _concurrencyService.SaveWithConcurrencyHandlingAsync(
                 () => _db.SaveChangesAsync(), "Grant", request.GrantId);

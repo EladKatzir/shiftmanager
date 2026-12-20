@@ -297,7 +297,8 @@ public class SignupModel : LocalizedPageModel
             JobTypeId = JobTypeId > 0 ? JobTypeId : null,
             DepartmentId = DepartmentId > 0 ? DepartmentId : null,
             RequestedRole = RequestedRole,
-            RequestedRoleTemplateId = signupTemplate?.Id ?? RequestedRoleTemplateId,
+            // Only a signup-visible template is stored (signupTemplate is null for any other id), so an applicant cannot pre-select a senior role.
+            RequestedRoleTemplateId = signupTemplate?.Id,
             Status = JoinRequestStatus.Pending,
             CreatedAt = DateTime.UtcNow,
             AuthMethod = "Local"

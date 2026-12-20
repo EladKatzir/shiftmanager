@@ -241,6 +241,7 @@
                         <span class="action-card-icon">&#x1F465;</span>
                         <h3><loc key="Grants_AddUserMgmtGrants">Add User Management Grants</loc></h3>
                     </div>
+                    <p class="action-card-desc" style="color:var(--text);font-weight:600;">@Localizer["Grants_AddUserMgmtGrantsWarn"]</p>
                     <p class="action-card-desc"><loc key="Grants_AddUserMgmtGrantsDesc">Add user management grants (ViewUsers, EditUsers, CreateUsers, DeactivateUsers, ResetPasswords, AssignJobTypes, ViewAllUsers) to admin user #1. Skips grants already assigned.</loc></p>
                     <form method="post" asp-page-handler="ApplyUserManagementGrants">
                         <button type="submit" class="btn btn-primary"><loc key="Grants_AddUserMgmtGrants">Add User Management Grants</loc></button>
@@ -261,7 +262,7 @@
                             <option value=""><loc key="Grants_BackfillAllTemplates">All templates</loc></option>
                             @foreach (var rt in Model.RoleTemplates.OrderBy(r => r.Id))
                             {
-                                <option value="@rt.Id">@rt.Key (id @rt.Id)</option>
+                                <option value="@rt.Id" selected="@(Model.PreviewTemplateId == rt.Id)">@rt.Key (id @rt.Id)</option>
                             }
                         </select>
                         <button type="submit" class="btn btn-outline"><loc key="Grants_BackfillDryRun">Dry-run</loc></button>
@@ -282,22 +283,32 @@
                                 @* A grant held at the WRONG scope used to be invisible here, so changing a
                                    template's scope mode reported "nothing to do". *@
                                 <div style="font-weight:600;margin-bottom:0.5rem;">
-                                    <loc key="Grants_BackfillReportRescope">Will be re-scoped:</loc>
-                                    @Model.BackfillPreview.UsersWithScopeMismatch / @Model.BackfillPreview.UsersScanned
-                                    <loc key="Grants_BackfillReportUsers">users missing</loc>
-                                    @Model.BackfillPreview.TotalScopeMismatchRows
-                                    <loc key="Grants_BackfillReportGrants">grant rows</loc>
+                                    @string.Format(Localizer["Grants_BackfillReportRescopeLine"].Value, Model.BackfillPreview.UsersWithScopeMismatch, Model.BackfillPreview.TotalScopeMismatchRows)
+                                </div>
+                            }
+                            @if (Model.BackfillPreview.TotalRowsToRemove > 0)
+                            {
+                                @* Execute DELETES rows a template no longer expects (e.g. after its scope was narrowed): say so before it happens. *@
+                                <div style="font-weight:600;margin-bottom:0.5rem;">
+                                    @string.Format(Localizer["Grants_BackfillReportRemove"].Value, Model.BackfillPreview.UsersWithRowsToRemove, Model.BackfillPreview.TotalRowsToRemove)
+                                </div>
+                            }
+                            @if (Model.BackfillPreview.TotalFlagChanges > 0)
+                            {
+                                <div style="font-weight:600;margin-bottom:0.5rem;">
+                                    @string.Format(Localizer["Grants_BackfillReportFlags"].Value, Model.BackfillPreview.UsersWithFlagChanges, Model.BackfillPreview.TotalFlagChanges)
                                 </div>
                             }
                             @if (Model.BackfillPreview.Entries.Any())
                             {
-                                <details>
+                                <div style="font-size:0.75rem;color:var(--text);margin-bottom:0.35rem;">@Localizer["Grants_BackfillLegend"]</div>
+                                <details open>
                                     <summary style="cursor:pointer;font-size:0.875rem;"><loc key="Grants_BackfillReportDetails">Show affected users</loc></summary>
                                     <ul style="margin:0.5rem 0 0 1.25rem;font-size:0.8125rem;max-height:300px;overflow-y:auto;">
                                         @foreach (var e in Model.BackfillPreview.Entries.Take(50))
                                         {
                                             <li style="margin-bottom:0.4rem;">
-                                                <strong>#@e.UserId @e.Email</strong> (@e.RoleTemplateKey) — @e.MissingGrantCount missing@(e.ScopeMismatchCount > 0 ? $", {e.ScopeMismatchCount} to re-scope" : "")
+                                                <strong>#@e.UserId @e.Email</strong> (@e.RoleTemplateKey) — @string.Format(Localizer["Grants_BackfillEntryCounts"].Value, e.MissingGrantCount, e.ScopeMismatchCount, e.RowsToRemoveCount, e.FlagChangeCount)
                                                 @if (e.MissingGrantKeys.Any())
                                                 {
                                                     <div style="margin-top:0.15rem;font-family:ui-monospace,monospace;color:var(--text-muted);font-size:0.75rem;">
@@ -308,6 +319,18 @@
                                                 {
                                                     <div style="margin-top:0.15rem;font-family:ui-monospace,monospace;color:var(--text-muted);font-size:0.75rem;">
                                                         ↻ @string.Join(", ", e.ScopeMismatchGrantKeys)
+                                                    </div>
+                                                }
+                                                @if (e.RowsToRemoveGrantKeys.Any())
+                                                {
+                                                    <div style="margin-top:0.15rem;font-family:ui-monospace,monospace;color:var(--text-muted);font-size:0.75rem;">
+                                                        − @string.Join(", ", e.RowsToRemoveGrantKeys)
+                                                    </div>
+                                                }
+                                                @if (e.FlagChangeGrantKeys.Any())
+                                                {
+                                                    <div style="margin-top:0.15rem;font-family:ui-monospace,monospace;color:var(--text-muted);font-size:0.75rem;">
+                                                        ≈ @string.Join(", ", e.FlagChangeGrantKeys)
                                                     </div>
                                                 }
                                             </li>
@@ -322,14 +345,13 @@
                         </div>
                     }
 
-                    @{ var backfillConfirmJs = System.Text.Json.JsonSerializer.Serialize(Localizer["Grants_BackfillConfirm"].Value); }
-                    <form method="post" asp-page-handler="BackfillExecute" onsubmit="return confirm(@backfillConfirmJs);">
+                    <form method="post" asp-page-handler="BackfillExecute" id="backfillExecuteForm">
                         <label style="font-size:0.875rem;"><loc key="Grants_BackfillTemplateFilter">Role Template (optional):</loc></label>
                         <select name="roleTemplateId" style="padding:0.4rem 0.6rem;border:1px solid var(--border);border-radius:6px;margin-right:0.5rem;">
                             <option value=""><loc key="Grants_BackfillAllTemplates">All templates</loc></option>
                             @foreach (var rt in Model.RoleTemplates.OrderBy(r => r.Id))
                             {
-                                <option value="@rt.Id">@rt.Key (id @rt.Id)</option>
+                                <option value="@rt.Id" selected="@(Model.PreviewTemplateId == rt.Id)">@rt.Key (id @rt.Id)</option>
                             }
                         </select>
                         <button type="submit" class="btn btn-primary"><loc key="Grants_BackfillExecute">Back-fill now</loc></button>
@@ -350,7 +372,7 @@
                             <option value=""><loc key="Grants_BackfillAllTemplates">All templates</loc></option>
                             @foreach (var rt in Model.RoleTemplates.OrderBy(r => r.Id))
                             {
-                                <option value="@rt.Id">@rt.Key (id @rt.Id)</option>
+                                <option value="@rt.Id" selected="@(Model.PreviewTemplateId == rt.Id)">@rt.Key (id @rt.Id)</option>
                             }
                         </select>
                         <button type="submit" class="btn btn-outline"><loc key="Grants_SurplusAuditRun">Run audit</loc></button>
@@ -1127,6 +1149,32 @@
     visibility: visible;
 }
 
+/* The shared in-app dialog (FeedbackModal) also carries the class "modal". The page's own modals above (full-screen overlay, display:none)
+   must not restyle it, or its dialogs open invisibly (display:none) on this page: put the shared layout back for it only. */
+.modal.modal--feedback {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    top: 50%;
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    width: 90%;
+    max-width: var(--modal-sm);
+    max-height: 90vh;
+    background: var(--surface);
+    z-index: var(--z-modal);
+    border-radius: var(--modal-radius);
+    box-shadow: var(--shadow-xl);
+    transform: translate(-50%, -50%) scale(0.95);
+    transition: var(--transition-opacity), var(--transition-transform);
+}
+
+.modal.modal--feedback.is-open {
+    transform: translate(-50%, -50%) scale(1);
+}
+
 .modal-content {
     background: var(--surface);
     border-radius: 12px;
@@ -1415,6 +1463,39 @@ const hierarchyData = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.
 let selectedUserId = null;
 let selectedRoleTemplateId = null;
 let isEditingRoleGrant = false;
+
+// Back-fill: ask through the in-app dialog (never the browser's native confirm), naming the template, and say what it will do.
+(function () {
+    const form = document.getElementById('backfillExecuteForm');
+    if (!form) return;
+    const text = {
+        message: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Grants_BackfillConfirm"].Value)),
+        title: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Grants_BackfillConfirmTitle"].Value)),
+        ok: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Grants_BackfillExecute"].Value)),
+        cancel: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Localizer["Cancel"].Value))
+    };
+    form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        const sel = form.querySelector('select[name=roleTemplateId]');
+        const name = sel.options[sel.selectedIndex].text;
+        window.FeedbackModal.confirm('warning', {
+            title: text.title, message: text.message.replace('{0}', name), okLabel: text.ok, cancelLabel: text.cancel, destructiveOk: true
+        }).then(ok => { if (ok) form.submit(); });
+    });
+})();
+
+// Open the Grant Actions tab (and pre-select the template) when linked from a role template page, or after a dry-run/audit round-trip.
+(function () {
+    const params = new URLSearchParams(window.location.search);
+    const wantsActions = params.get('tab') === 'grant-actions' || @(Model.BackfillPreview != null || Model.SurplusPreview != null ? "true" : "false");
+    const template = params.get('template');
+    if (template) document.querySelectorAll('#grant-actions select[name=roleTemplateId]').forEach(s => { s.value = template; });
+    if (wantsActions) {
+        // Activated directly: the tab buttons' click handlers are attached further down this script.
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === 'grant-actions'));
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'grant-actions'));
+    }
+})();
 
 // Tab switching
 document.querySelectorAll('.tab-btn').forEach(btn => {

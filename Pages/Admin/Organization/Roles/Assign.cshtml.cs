@@ -96,18 +96,25 @@ public class AssignModel : LocalizedPageModel
         }
     }
 
+    /// <summary>A refusal the user can SEE: this page never renders <c>Error</c> itself, so it also goes to TempData, which the layout turns into a FeedbackModal.</summary>
+    private void Fail(string? message)
+    {
+        Error = message;
+        TempData["ErrorMessage"] = message;
+    }
+
     public async Task<IActionResult> OnPostAsync()
     {
         if (SelectedUserId <= 0)
         {
-            Error = _localizer["Error_UserRequired"];
+            Fail(_localizer["Error_UserRequired"]);
             await LoadDropdownOptionsAsync();
             return Page();
         }
 
         if (SelectedRoleId <= 0)
         {
-            Error = _localizer["Error_RoleRequired"];
+            Fail(_localizer["Error_RoleRequired"]);
             await LoadDropdownOptionsAsync();
             return Page();
         }
@@ -116,7 +123,7 @@ public class AssignModel : LocalizedPageModel
         var user = await _db.Users.FindAsync(SelectedUserId);
         if (user == null)
         {
-            Error = _localizer["Error_UserNotFound"];
+            Fail(_localizer["Error_UserNotFound"]);
             await LoadDropdownOptionsAsync();
             return Page();
         }
@@ -125,7 +132,7 @@ public class AssignModel : LocalizedPageModel
         var roleTemplate = await _roleService.GetRoleTemplateAsync(SelectedRoleId);
         if (roleTemplate == null)
         {
-            Error = _localizer["Error_RoleNotFound"];
+            Fail(_localizer["Error_RoleNotFound"]);
             await LoadDropdownOptionsAsync();
             return Page();
         }
@@ -134,7 +141,7 @@ public class AssignModel : LocalizedPageModel
         var scopeError = ValidateScope(roleTemplate.ScopeLevel);
         if (scopeError != null)
         {
-            Error = scopeError;
+            Fail(scopeError);
             await LoadDropdownOptionsAsync();
             return Page();
         }
@@ -148,13 +155,13 @@ public class AssignModel : LocalizedPageModel
         // used to be enough to make anyone an Owner. Scope/reach rules are unchanged.
         if (!await RoleRankGuard.CanAssignTemplateAsync(_db, _grantService, currentUserId, roleTemplate.Id))
         {
-            Error = _localizer["Error_CannotActOnHigherRankedUser"];
+            Fail(_localizer["Error_CannotActOnHigherRankedUser"]);
             await LoadDropdownOptionsAsync();
             return Page();
         }
         if (!await RoleRankGuard.CanActOnUserAsync(_db, _grantService, currentUserId, SelectedUserId))
         {
-            Error = _localizer["Error_CannotActOnHigherRankedUser"];
+            Fail(_localizer["Error_CannotActOnHigherRankedUser"]);
             await LoadDropdownOptionsAsync();
             return Page();
         }
@@ -168,6 +175,21 @@ public class AssignModel : LocalizedPageModel
             JobTypeId: ScopeJobTypeId
         );
 
+        // SCOPE RULE: the role is applied at the posted scope, and its grants are written there. Holding AssignRoles is not enough:
+        // a scope that NAMES something must lie inside the scope of one of the actor's OWN AssignRoles rows (AdminAccess excepted).
+        // A Lead who posts another molecule's id - even for themselves - is refused. In-reach assignments are unchanged, and a
+        // scope that names nothing (Implicit templates such as Employee: the form hides the pickers) stays allowed, because it
+        // can only produce self-only grants and cannot reach anything.
+        var scopeNamesSomething = scope.AreaId.HasValue || scope.MoleculeId.HasValue || scope.CompanyId.HasValue
+                                  || scope.DepartmentId.HasValue || scope.JobTypeId.HasValue;
+        if (scopeNamesSomething && !await _grantService.CanAssignAtScopeAsync(currentUserId, "AssignRoles", scope))
+        {
+            _logger.LogWarning("SECURITY: User {ActorId} attempted to assign role '{Role}' outside the scope they hold AssignRoles in", currentUserId, roleTemplate.Key);
+            Fail(_localizer["Error_RoleScopeOutsideYourReach"]);
+            await LoadDropdownOptionsAsync();
+            return Page();
+        }
+
         var assignResult = await _roleService.AssignRoleAsync(
             SelectedUserId,
             SelectedRoleId,
@@ -176,7 +198,7 @@ public class AssignModel : LocalizedPageModel
 
         if (!assignResult.Success || assignResult.Value == null)
         {
-            Error = assignResult.ErrorMessage ?? _localizer["Error_RoleAssignmentFailed"].Value;
+            Fail(assignResult.ErrorMessage ?? _localizer["Error_RoleAssignmentFailed"].Value);
             await LoadDropdownOptionsAsync();
             return Page();
         }

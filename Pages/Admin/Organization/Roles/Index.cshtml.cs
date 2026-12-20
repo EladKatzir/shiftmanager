@@ -20,14 +20,17 @@ public class IndexModel : LocalizedPageModel
     private readonly ILogger<IndexModel> _logger;
     private readonly IRoleService _roleService;
     private readonly IAuditLogService _auditLogService;
+    private readonly IGrantService _grantService;
 
     public IndexModel(
         IStringLocalizer<SharedResources> localizer,
         AppDbContext db,
         ILogger<IndexModel> logger,
         IRoleService roleService,
-        IAuditLogService auditLogService) : base(localizer)
+        IAuditLogService auditLogService,
+        IGrantService grantService) : base(localizer)
     {
+        _grantService = grantService;
         _db = db;
         _logger = logger;
         _roleService = roleService;
@@ -145,6 +148,26 @@ public class IndexModel : LocalizedPageModel
         if (assignment == null)
         {
             TempData["ErrorMessage"] = _localizer["Error_RoleAssignmentNotFound"].Value;
+            return RedirectToPage(new { ViewMode = "assignments" });
+        }
+
+        // Taking a role away takes its grants away, so it needs the same two things giving it needs: AssignRoles over the assignment's
+        // desk (the page policy only proves the caller holds the grant somewhere) and a rank at or above the user's. AdminAccess is exempt.
+        if (!int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actorId))
+        {
+            TempData["ErrorMessage"] = _localizer["Error_InvalidUserClaim"].Value;
+            return RedirectToPage(new { ViewMode = "assignments" });
+        }
+        var deskId = assignment.CompanyId ?? assignment.User.CompanyId;
+        if (!await _grantService.HasGrantAsync(actorId, "AdminAccess")
+            && !await _grantService.HasGrantForCompanyAsync(actorId, "AssignRoles", deskId))
+        {
+            TempData["ErrorMessage"] = _localizer["Error_NoPermissionForCompany"].Value;
+            return RedirectToPage(new { ViewMode = "assignments" });
+        }
+        if (!await RoleRankGuard.CanActOnUserAsync(_db, _grantService, actorId, assignment.UserId))
+        {
+            TempData["ErrorMessage"] = _localizer["Error_CannotActOnHigherRankedUser"].Value;
             return RedirectToPage(new { ViewMode = "assignments" });
         }
 
